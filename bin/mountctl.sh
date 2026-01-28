@@ -49,6 +49,7 @@ case "$CMD" in
       load_conf "$cfg"
       case "${TYPE:-}" in
         smb) mount_smb "$REMOTE" "$MOUNTPOINT" "$CREDENTIALS" "$OPTIONS" ;;
+        nfs) mount_nfs "$REMOTE" "$MOUNTPOINT" "$OPTIONS" ;;
         s3)  systemctl start "rclone-mount@${REPO_NAME}.service" ;;
         ssh) : ;;
         *) die "Unknown repo TYPE in $cfg" ;;
@@ -62,6 +63,7 @@ case "$CMD" in
     load_conf "$cfg"
     case "${TYPE}" in
       smb) mount_smb "$REMOTE" "$MOUNTPOINT" "$CREDENTIALS" "$OPTIONS" ;;
+      nfs) mount_nfs "$REMOTE" "$MOUNTPOINT" "$OPTIONS" ;;
       s3)  systemctl start "rclone-mount@${REPO_NAME}.service" ;;
       ssh) : ;;
       *) die "Unknown repo TYPE" ;;
@@ -72,7 +74,7 @@ case "$CMD" in
     shopt -s nullglob
     for cfg in "$REPOS_DIR/"*.conf; do
       load_conf "$cfg"
-      if [[ "${TYPE:-}" == "smb" ]]; then
+      if [[ "${TYPE:-}" == "smb" || "${TYPE:-}" == "nfs" ]]; then
         umount_mp "$MOUNTPOINT"
       elif [[ "${TYPE:-}" == "s3" ]]; then
         systemctl stop "rclone-mount@${REPO_NAME}.service" || true

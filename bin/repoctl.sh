@@ -15,12 +15,14 @@ Usage:
   repoctl.sh list
   repoctl.sh add-ssh <name> <repo_url>
   repoctl.sh add-smb <name> <//host/share> <mountpoint> <subdir> [opts] [credfile]
+  repoctl.sh add-nfs <name> <host:/export/path> <mountpoint> <subdir> [opts]
   repoctl.sh add-s3  <name> <rclone_remote> <mountpoint> [rclone_opts]
   repoctl.sh update <name> key=value [key=value...]
   repoctl.sh remove <name>
   repoctl.sh purge <name> --i-know-what-im-doing <name>
 
 Notes:
+- NFS opts default: NFS_DEFAULT_OPTS from env
 - S3 repos are mounted via systemd: rclone-mount@<name>.service
 - purge deletes the repo directory for SMB/S3 mounts only. SSH purge is intentionally not supported.
 
@@ -73,6 +75,26 @@ EOF
     echo "Added repo: $NAME (smb)"
     ;;
 
+
+  add-nfs)
+    require_root
+    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; SUBDIR="${4:-}"; OPTS="${5:-${NFS_DEFAULT_OPTS:-defaults,nofail}}"
+    [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" && -n "$SUBDIR" ]] || { usage; exit 1; }
+    valid_name "$NAME"
+    mkdir -p "$REPOS_DIR"
+    CFG="${REPOS_DIR}/${NAME}.conf"
+    [[ ! -f "$CFG" ]] || die "Repo exists: $NAME"
+    cat >"$CFG" <<EOF
+REPO_NAME="$NAME"
+TYPE="nfs"
+REMOTE="$REMOTE"
+MOUNTPOINT="$MOUNTPOINT"
+SUBDIR="$SUBDIR"
+OPTIONS="$OPTS"
+REPO_URL="${MOUNTPOINT}/${SUBDIR}"
+EOF
+    echo "Added repo: $NAME (nfs)"
+    ;;
   add-s3)
     require_root
     NAME="${1:-}"; RCLONE_REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; RCLONE_OPTS="${4:-"--vfs-cache-mode writes --dir-cache-time 60s"}"
