@@ -57,7 +57,15 @@ for cfg in "${CONFIG_DIR}/sources.d/"*.conf; do
   load_conf "$cfg"
   SRC+=( "$MOUNTPOINT" )
 done
-[[ ${#SRC[@]} -gt 0 ]] || die "No sources configured in ${CONFIG_DIR}/sources.d"
+
+[[ ${#SRC[@]} -gt 0 ]] || {
+  if [[ -n "${SOURCE_PATHS:-}" ]]; then
+    for p in ${SOURCE_PATHS}; do
+      SRC+=( "$p" )
+    done
+  fi
+}
+[[ ${#SRC[@]} -gt 0 ]] || die "No sources configured. Add sources in ${CONFIG_DIR}/sources.d or set SOURCE_PATHS in ${CONFIG_DIR}/env"
 
 # Excludes
 EXCLUDES=()

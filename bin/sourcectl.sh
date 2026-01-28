@@ -14,11 +14,13 @@ usage(){
 Usage:
   sourcectl.sh list
   sourcectl.sh add <name> <//host/share> <mountpoint> [opts] [credfile]
+  sourcectl.sh add-nfs <name> <host:/export/path> <mountpoint> [opts]
   sourcectl.sh update <name> key=value [key=value...]
   sourcectl.sh remove <name>
 
 Notes:
-- Credfile default: /etc/borg-toolkit/creds/<name>.cred
+- SMB credfile default: /etc/borg-toolkit/creds/<name>.cred
+- NFS opts default: NFS_DEFAULT_OPTS from env
 - Options default: SMB_DEFAULT_OPTS from env (or a safe default)
 
 Example:
@@ -50,6 +52,24 @@ EOF
     echo "Added source: $NAME"
     ;;
 
+
+  add-nfs)
+    require_root
+    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; OPTS="${4:-${NFS_DEFAULT_OPTS:-defaults,nofail}}"
+    [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" ]] || { usage; exit 1; }
+    valid_name "$NAME"
+    mkdir -p "$SOURCES_DIR"
+    CFG="${SOURCES_DIR}/${NAME}.conf"
+    [[ ! -f "$CFG" ]] || die "Source exists: $NAME"
+    cat >"$CFG" <<EOF
+SOURCE_NAME="$NAME"
+TYPE="nfs"
+REMOTE="$REMOTE"
+MOUNTPOINT="$MOUNTPOINT"
+OPTIONS="$OPTS"
+EOF
+    echo "Added NFS source: $NAME"
+    ;;
   update)
     require_root
     NAME="${1:-}"; shift || true

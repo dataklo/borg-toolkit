@@ -14,6 +14,13 @@ REPOS_DIR="${CONFIG_DIR}/repos.d"
 
 is_mounted(){ mountpoint -q "$1"; }
 
+mount_nfs(){
+  local remote="$1" mp="$2" opts="$3"
+  mkdir -p "$mp"
+  if is_mounted "$mp"; then return 0; fi
+  mount -t nfs "$remote" "$mp" -o "$opts"
+}
+
 mount_smb(){
   local remote="$1" mp="$2" cred="$3" opts="$4"
   mkdir -p "$mp"
@@ -31,8 +38,11 @@ case "$CMD" in
     shopt -s nullglob
     for cfg in "$SOURCES_DIR/"*.conf; do
       load_conf "$cfg"
-      [[ "${TYPE:-}" == "smb" ]] || continue
-      mount_smb "$REMOTE" "$MOUNTPOINT" "$CREDENTIALS" "$OPTIONS"
+      case "${TYPE:-}" in
+        smb) mount_smb "$REMOTE" "$MOUNTPOINT" "$CREDENTIALS" "$OPTIONS" ;;
+        nfs) mount_nfs "$REMOTE" "$MOUNTPOINT" "$OPTIONS" ;;
+        *) : ;;
+      esac
     done
 
     for cfg in "$REPOS_DIR/"*.conf; do
@@ -70,7 +80,7 @@ case "$CMD" in
     done
     for cfg in "$SOURCES_DIR/"*.conf; do
       load_conf "$cfg"
-      [[ "${TYPE:-}" == "smb" ]] || continue
+      [[ "${TYPE:-}" == "smb" || "${TYPE:-}" == "nfs" ]] || continue
       umount_mp "$MOUNTPOINT"
     done
     ;;

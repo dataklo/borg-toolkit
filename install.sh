@@ -2,7 +2,7 @@
 set -euo pipefail
 
 apt-get update
-apt-get install -y borgbackup rclone cifs-utils fuse3 curl ca-certificates openssh-client util-linux coreutils
+apt-get install -y borgbackup rclone cifs-utils nfs-common fuse3 curl ca-certificates openssh-client util-linux coreutils
 
 install -d -m 0755 /etc/borg-toolkit
 install -d -m 0700 /etc/borg-toolkit/creds
