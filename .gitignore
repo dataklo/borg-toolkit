@@ -1,0 +1,13 @@
+# local/dev
+.env
+.env.*
+*.log
+
+# secrets/configs should never be committed
+/etc-borg-toolkit-env
+repos.d/
+sources.d/
+hooks/
+
+# OS
+.DS_Store

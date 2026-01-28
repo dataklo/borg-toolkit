@@ -1,0 +1,15 @@
+[Unit]
+Description=rclone mount for borg-toolkit repo %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=CONFIG_DIR=/etc/borg-toolkit
+ExecStart=/opt/borg-toolkit/bin/rclone-mount.sh %i
+ExecStop=/bin/fusermount3 -uz /mnt/repo/%i
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
