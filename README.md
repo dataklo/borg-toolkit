@@ -63,7 +63,7 @@ The installer writes these values into `/etc/borg-toolkit/env` and creates `/etc
 
 ### 3) Add at least one source (data to back up)
 
-Default for your use case is `SOURCE_PATHS="/mnt/daten"` in env. If you gave `DATA_NFS_REMOTE` in the installer, the NFS source config is already created automatically.
+`SOURCE_PATHS` is intentionally empty by default, so backups fail fast until you configure a real source. If you gave `DATA_NFS_REMOTE` in the installer, the NFS source config for `/mnt/daten` is created automatically.
 
 Optional (SMB source):
 ```bash
@@ -98,6 +98,26 @@ sudo /opt/borg-toolkit/bin/repoinit.sh hetzner
 sudo /opt/borg-toolkit/bin/repoinit.sh repo_smb
 sudo /opt/borg-toolkit/bin/repoinit.sh repo_s3
 ```
+
+### Typical setup: two endpoints (SSH + NFS) with dedicated subfolders
+If you want exactly two targets (one SSH endpoint and one NFS endpoint), configure both repos and initialize them once:
+
+```bash
+# 1) SSH endpoint (e.g. Hetzner Storage Box / remote Borg host)
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh repo_ssh "ssh://backup@ssh-endpoint.example:22/./srv/borg/repo_ssh"
+
+# 2) NFS endpoint (NAS export mounted locally, Borg repo in subfolder "borg-repo-nfs")
+sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs repo_nfs 10.0.0.30:/export/backups /mnt/repo/repo_nfs borg-repo-nfs
+
+# initialize both repositories once
+sudo /opt/borg-toolkit/bin/repoinit.sh repo_ssh
+sudo /opt/borg-toolkit/bin/repoinit.sh repo_nfs
+```
+
+Notes:
+- For NFS, `repoctl.sh add-nfs` takes `<host:/export/path> <mountpoint> <subdir>`, so each endpoint can have its own subfolder.
+- For SSH, the path in `REPO_URL` defines the repo path on the remote side (e.g. `/./srv/borg/repo_ssh`).
+- Ensure the remote SSH endpoint is prepared for Borg (see `bin/setup-repo-host.sh` / `bin/bootstrap-remote-repo.sh`).
 
 ### Optional: use SOURCE_PATHS from env
 If you prefer to mount your NAS data once (e.g. via NFS) and back up a single directory, set in `/etc/borg-toolkit/env`:
