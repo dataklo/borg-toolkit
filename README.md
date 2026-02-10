@@ -92,6 +92,28 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-s3 repo_s3 "s3remote:bucket/borg-repo"
 sudo systemctl enable --now rclone-mount@repo_s3.service
 ```
 
+### Interactive repo setup (SSH / NFS)
+
+For guided setup (including SSH key generation + public key output):
+```bash
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh-interactive
+sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
+```
+
+`add-ssh-interactive` asks for:
+- repo name
+- creates a dedicated SSH key under `/etc/borg-toolkit/ssh-keys/`
+- prints the public key to copy to the remote host (`authorized_keys`)
+- remote host, port, user
+- remote base directory (so multiple Borg repos/instances are possible)
+
+`add-nfs-interactive` asks for:
+- repo name
+- NFS remote export (`host:/export/path`)
+- local mountpoint
+- subdirectory for this Borg instance
+- mount options
+
 ### 5) Initialize the repo(s) (one time)
 ```bash
 sudo /opt/borg-toolkit/bin/repoinit.sh hetzner
@@ -192,6 +214,19 @@ Hooks run on the runner (same container/VM that runs borg).
 A weekly timer runs `borg check` (configurable; can be heavy). It will alert on failure.
 
 ---
+
+## Interactive repo removal
+
+To remove repos with a selection menu:
+
+```bash
+sudo /opt/borg-toolkit/bin/repoctl.sh remove
+```
+
+The wizard can optionally delete repository data/folders after confirmation:
+- SSH: optional remote `rm -rf` of the configured repo path
+- NFS/SMB: optional deletion of repo subdir and cleanup of local mountpoint
+- S3: optional deletion of local rclone mountpoint
 
 ## Restore
 

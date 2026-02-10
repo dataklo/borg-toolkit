@@ -14,11 +14,13 @@ usage(){
 Usage:
   repoctl.sh list
   repoctl.sh add-ssh <name> <repo_url>
+  repoctl.sh add-ssh-interactive
   repoctl.sh add-smb <name> <//host/share> <mountpoint> <subdir> [opts] [credfile]
   repoctl.sh add-nfs <name> <host:/export/path> <mountpoint> <subdir> [opts]
+  repoctl.sh add-nfs-interactive
   repoctl.sh add-s3  <name> <rclone_remote> <mountpoint> [rclone_opts]
   repoctl.sh update <name> key=value [key=value...]
-  repoctl.sh remove <name>
+  repoctl.sh remove [name]
   repoctl.sh purge <name> --i-know-what-im-doing <name>
 
 Notes:
@@ -33,6 +35,216 @@ Examples:
 EOF
 }
 
+prompt_required(){
+  local var_name="$1" prompt="$2" default_val="${3:-}" input=""
+  while true; do
+    if [[ -n "$default_val" ]]; then
+      read -r -p "$prompt [$default_val]: " input
+      input="${input:-$default_val}"
+    else
+      read -r -p "$prompt: " input
+    fi
+    if [[ -n "$input" ]]; then
+      printf -v "$var_name" '%s' "$input"
+      return 0
+    fi
+    echo "Value is required."
+  done
+}
+
+prompt_yes_no(){
+  local prompt="$1" default="${2:-n}" ans
+  while true; do
+    read -r -p "$prompt [y/N]: " ans
+    ans="${ans:-$default}"
+    case "${ans,,}" in
+      y|yes) return 0 ;;
+      n|no) return 1 ;;
+      *) echo "Please answer y or n." ;;
+    esac
+  done
+}
+
+save_repo_ssh(){
+  local name="$1" repo_url="$2" key_file="${3:-}"
+  valid_name "$name"
+  mkdir -p "$REPOS_DIR"
+  local cfg="${REPOS_DIR}/${name}.conf"
+  [[ ! -f "$cfg" ]] || die "Repo exists: $name"
+  {
+    printf 'REPO_NAME="%s"\n' "$name"
+    printf 'TYPE="ssh"\n'
+    printf 'REPO_URL="%s"\n' "$repo_url"
+    if [[ -n "$key_file" ]]; then
+      printf 'SSH_KEY_PATH="%s"\n' "$key_file"
+    fi
+  } >"$cfg"
+  echo "Added repo: $name (ssh)"
+}
+
+save_repo_nfs(){
+  local name="$1" remote="$2" mountpoint="$3" subdir="$4" opts="$5"
+  valid_name "$name"
+  mkdir -p "$REPOS_DIR"
+  local cfg="${REPOS_DIR}/${name}.conf"
+  [[ ! -f "$cfg" ]] || die "Repo exists: $name"
+  cat >"$cfg" <<EOF
+REPO_NAME="$name"
+TYPE="nfs"
+REMOTE="$remote"
+MOUNTPOINT="$mountpoint"
+SUBDIR="$subdir"
+OPTIONS="$opts"
+REPO_URL="${mountpoint}/${subdir}"
+EOF
+  echo "Added repo: $name (nfs)"
+}
+
+parse_ssh_repo_url(){
+  local repo_url="$1"
+  local rest hostpart path
+  [[ "$repo_url" == ssh://* ]] || return 1
+  rest="${repo_url#ssh://}"
+  [[ "$rest" == *@* ]] || return 1
+  SSH_USER_PARSED="${rest%%@*}"
+  rest="${rest#*@}"
+  hostpart="${rest%%/*}"
+  path="/${rest#*/}"
+  if [[ "$hostpart" == *:* ]]; then
+    SSH_HOST_PARSED="${hostpart%%:*}"
+    SSH_PORT_PARSED="${hostpart##*:}"
+  else
+    SSH_HOST_PARSED="$hostpart"
+    SSH_PORT_PARSED="22"
+  fi
+  SSH_REPO_PATH_PARSED="${path#/./}"
+  SSH_REPO_PATH_PARSED="/${SSH_REPO_PATH_PARSED#/}"
+}
+
+interactive_add_ssh(){
+  require_root
+  local name host port user base_dir key_dir key_file repo_url
+  prompt_required name "Repo-Name"
+  valid_name "$name"
+
+  key_dir="${CONFIG_DIR}/ssh-keys"
+  key_file="${key_dir}/${name}_ed25519"
+  mkdir -p "$key_dir"
+  chmod 700 "$key_dir" || true
+
+  if [[ -f "$key_file" ]]; then
+    echo "SSH key already exists: $key_file"
+  else
+    echo "Generating SSH key for repo '$name' ..."
+    ssh-keygen -t ed25519 -N "" -C "borg-toolkit:${name}" -f "$key_file" >/dev/null
+    chmod 600 "$key_file" || true
+    chmod 644 "${key_file}.pub" || true
+  fi
+
+  echo
+  echo "=== Public key (copy this to remote authorized_keys) ==="
+  cat "${key_file}.pub"
+  echo "========================================================="
+  echo
+
+  prompt_required host "Remote Host/IP"
+  prompt_required port "Remote SSH Port" "22"
+  prompt_required user "Remote SSH User" "backup"
+  prompt_required base_dir "Remote Base Dir (Borg Repo Pfad, z.B. /srv/borg/repo1)"
+
+  base_dir="/${base_dir#/}"
+  repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
+  save_repo_ssh "$name" "$repo_url" "$key_file"
+  echo "SSH repo configured as: $repo_url"
+  echo "Stored SSH key path: $key_file"
+}
+
+interactive_add_nfs(){
+  require_root
+  local name remote mountpoint subdir opts
+  prompt_required name "Repo-Name"
+  valid_name "$name"
+  prompt_required remote "NFS Remote (host:/export/path)"
+  prompt_required mountpoint "Lokaler Mountpoint" "/mnt/repo/${name}"
+  prompt_required subdir "Unterordner für diese Borg-Instanz" "borg-repo"
+  prompt_required opts "NFS Optionen" "${NFS_DEFAULT_OPTS:-defaults,nofail}"
+  save_repo_nfs "$name" "$remote" "$mountpoint" "$subdir" "$opts"
+  echo "NFS repo configured: ${mountpoint}/${subdir}"
+}
+
+interactive_remove(){
+  require_root
+  local selected cfg_files idx name cfg choice
+  mapfile -t cfg_files < <(find "$REPOS_DIR" -maxdepth 1 -type f -name '*.conf' | sort)
+  [[ ${#cfg_files[@]} -gt 0 ]] || die "No repos configured."
+
+  echo "Configured repos:"
+  idx=1
+  for cfg in "${cfg_files[@]}"; do
+    name="$(basename "$cfg" .conf)"
+    echo "  [$idx] $name"
+    idx=$((idx+1))
+  done
+
+  while true; do
+    read -r -p "Select repo to remove (number): " choice
+    [[ "$choice" =~ ^[0-9]+$ ]] || { echo "Invalid selection."; continue; }
+    if (( choice >= 1 && choice <= ${#cfg_files[@]} )); then
+      cfg="${cfg_files[$((choice-1))]}"
+      selected="$(basename "$cfg" .conf)"
+      break
+    fi
+    echo "Invalid selection."
+  done
+
+  echo "Selected: $selected"
+  if ! prompt_yes_no "Remove repo config '$selected'?" "n"; then
+    echo "Aborted."
+    return 0
+  fi
+
+  load_conf "$cfg"
+  rm -f "$cfg"
+  echo "Removed repo config: $selected"
+
+  if ! prompt_yes_no "Also delete repository data and repo folders?" "n"; then
+    return 0
+  fi
+
+  case "${TYPE}" in
+    ssh)
+      if parse_ssh_repo_url "${REPO_URL}"; then
+        if prompt_yes_no "Delete remote path ${SSH_REPO_PATH_PARSED} on ${SSH_USER_PARSED}@${SSH_HOST_PARSED}:${SSH_PORT_PARSED}?" "n"; then
+          ssh -p "${SSH_PORT_PARSED}" -o StrictHostKeyChecking=accept-new "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" "rm -rf --one-file-system '${SSH_REPO_PATH_PARSED}'"
+          echo "Deleted remote SSH repo path: ${SSH_REPO_PATH_PARSED}"
+        fi
+      else
+        echo "Could not parse REPO_URL (${REPO_URL}). Delete remote data manually."
+      fi
+      ;;
+    nfs|smb)
+      /opt/borg-toolkit/bin/mountctl.sh mount-repo "$selected" || true
+      if [[ -n "${REPO_URL:-}" && -d "${REPO_URL}" ]]; then
+        rm -rf --one-file-system "${REPO_URL}"
+        echo "Deleted repo directory: ${REPO_URL}"
+      fi
+      if [[ -n "${MOUNTPOINT:-}" && -d "${MOUNTPOINT}" ]]; then
+        rmdir "${MOUNTPOINT}" 2>/dev/null || true
+      fi
+      ;;
+    s3)
+      systemctl stop "rclone-mount@${selected}.service" || true
+      if [[ -n "${MOUNTPOINT:-}" && -d "${MOUNTPOINT}" ]]; then
+        rm -rf --one-file-system "${MOUNTPOINT}"
+        echo "Deleted mountpoint: ${MOUNTPOINT}"
+      fi
+      ;;
+    *)
+      echo "Unknown repo type '${TYPE}'. Data deletion skipped."
+      ;;
+  esac
+}
+
 case "$CMD" in
   list)
     ls -1 "$REPOS_DIR" 2>/dev/null | sed 's/\.conf$//' || true
@@ -42,16 +254,11 @@ case "$CMD" in
     require_root
     NAME="${1:-}"; REPO_URL="${2:-}"
     [[ -n "$NAME" && -n "$REPO_URL" ]] || { usage; exit 1; }
-    valid_name "$NAME"
-    mkdir -p "$REPOS_DIR"
-    CFG="${REPOS_DIR}/${NAME}.conf"
-    [[ ! -f "$CFG" ]] || die "Repo exists: $NAME"
-    cat >"$CFG" <<EOF
-REPO_NAME="$NAME"
-TYPE="ssh"
-REPO_URL="$REPO_URL"
-EOF
-    echo "Added repo: $NAME (ssh)"
+    save_repo_ssh "$NAME" "$REPO_URL"
+    ;;
+
+  add-ssh-interactive)
+    interactive_add_ssh
     ;;
 
   add-smb)
@@ -80,21 +287,13 @@ EOF
     require_root
     NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; SUBDIR="${4:-}"; OPTS="${5:-${NFS_DEFAULT_OPTS:-defaults,nofail}}"
     [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" && -n "$SUBDIR" ]] || { usage; exit 1; }
-    valid_name "$NAME"
-    mkdir -p "$REPOS_DIR"
-    CFG="${REPOS_DIR}/${NAME}.conf"
-    [[ ! -f "$CFG" ]] || die "Repo exists: $NAME"
-    cat >"$CFG" <<EOF
-REPO_NAME="$NAME"
-TYPE="nfs"
-REMOTE="$REMOTE"
-MOUNTPOINT="$MOUNTPOINT"
-SUBDIR="$SUBDIR"
-OPTIONS="$OPTS"
-REPO_URL="${MOUNTPOINT}/${SUBDIR}"
-EOF
-    echo "Added repo: $NAME (nfs)"
+    save_repo_nfs "$NAME" "$REMOTE" "$MOUNTPOINT" "$SUBDIR" "$OPTS"
     ;;
+
+  add-nfs-interactive)
+    interactive_add_nfs
+    ;;
+
   add-s3)
     require_root
     NAME="${1:-}"; RCLONE_REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; RCLONE_OPTS="${4:-"--vfs-cache-mode writes --dir-cache-time 60s"}"
@@ -141,7 +340,10 @@ EOF
   remove)
     require_root
     NAME="${1:-}"
-    [[ -n "$NAME" ]] || { usage; exit 1; }
+    if [[ -z "$NAME" ]]; then
+      interactive_remove
+      exit 0
+    fi
     valid_name "$NAME"
     CFG="${REPOS_DIR}/${NAME}.conf"
     [[ -f "$CFG" ]] || die "No such repo: $NAME"
