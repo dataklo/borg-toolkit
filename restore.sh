@@ -7,31 +7,71 @@ source "${SCRIPT_DIR}/lib/common.sh"
 
 require_root
 
-# Ensure mounts for smb/s3 repos (ssh needs nothing)
+# Ensure mounts for smb/nfs/s3 repos (ssh needs nothing)
 "${SCRIPT_DIR}/bin/mountctl.sh" mount-all || true
 
-echo "Configured repos:"
-i=0
+shopt -s nullglob
+cfgs=("${CONFIG_DIR}/repos.d/"*.conf)
+[[ ${#cfgs[@]} -gt 0 ]] || die "No repos configured."
+
+declare -a endpoint_keys=()
+declare -A endpoint_labels=()
+declare -A endpoint_repos=()
+
+for cfg in "${cfgs[@]}"; do
+  load_conf "$cfg"
+  repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
+  repo_url="${REPO_URL}"
+
+  case "${TYPE:-}" in
+    ssh) endpoint="ssh:${REPO_URL}"; label="SSH -> ${REPO_URL}" ;;
+    smb) endpoint="smb:${REMOTE}"; label="SMB -> ${REMOTE}" ;;
+    nfs) endpoint="nfs:${REMOTE}"; label="NFS -> ${REMOTE}" ;;
+    s3)  endpoint="s3:${RCLONE_REMOTE}"; label="S3/rclone -> ${RCLONE_REMOTE}" ;;
+    *)   endpoint="other:${cfg}"; label="Other -> ${cfg}" ;;
+  esac
+
+  if [[ -z "${endpoint_labels[$endpoint]:-}" ]]; then
+    endpoint_keys+=("$endpoint")
+    endpoint_labels[$endpoint]="$label"
+    endpoint_repos[$endpoint]=""
+  fi
+  endpoint_repos[$endpoint]+="${repo_name}|${repo_url}"$'\n'
+done
+
+echo "Verfügbare Endpunkte:"
+for i in "${!endpoint_keys[@]}"; do
+  key="${endpoint_keys[$i]}"
+  echo "  [$i] ${endpoint_labels[$key]}"
+done
+
+read -rp "Endpunkt-Index auswählen: " ep_idx
+selected_ep="${endpoint_keys[$ep_idx]:-}"
+[[ -n "$selected_ep" ]] || die "Ungültige Auswahl."
+
 declare -a repo_names=()
 declare -a repo_urls=()
 
-shopt -s nullglob
-for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
-  load_conf "$cfg"
-  repo_names+=( "${REPO_NAME:-$(basename "$cfg" .conf)}" )
-  repo_urls+=( "${REPO_URL}" )
-  echo "  [$i] ${repo_names[$i]} -> ${repo_urls[$i]}"
-  i=$((i+1))
-done
+while IFS='|' read -r rn ru; do
+  [[ -n "${rn:-}" && -n "${ru:-}" ]] || continue
+  repo_names+=("$rn")
+  repo_urls+=("$ru")
+done < <(printf '%s' "${endpoint_repos[$selected_ep]}")
 
-[[ ${#repo_urls[@]} -gt 0 ]] || die "No repos configured."
-
-read -rp "Select repo index: " idx
-REPO="${repo_urls[$idx]:-}"
-[[ -n "$REPO" ]] || die "Invalid selection."
+[[ ${#repo_urls[@]} -gt 0 ]] || die "Für den Endpunkt wurden keine Repos gefunden."
 
 echo
-echo "Last archives:"
+echo "Repos am Endpunkt ${endpoint_labels[$selected_ep]}:"
+for i in "${!repo_names[@]}"; do
+  echo "  [$i] ${repo_names[$i]} -> ${repo_urls[$i]}"
+done
+
+read -rp "Repo-Index auswählen: " repo_idx
+REPO="${repo_urls[$repo_idx]:-}"
+[[ -n "$REPO" ]] || die "Ungültige Repo-Auswahl."
+
+echo
+echo "Letzte Archive (max 50):"
 borg list "$REPO" | tail -n 50
 echo
 read -rp "Archive name (exact): " ARCH
