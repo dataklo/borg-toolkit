@@ -1,6 +1,6 @@
 # borg-toolkit
 
-A small, production-minded Bash toolkit to run **encrypted Borg backups** from **multiple SMB sources** to **multiple repositories** (SSH / SMB / S3 via rclone), with:
+A small, production-minded Bash toolkit to run **encrypted Borg backups** from local paths or mounted sources to **multiple repositories** (SSH / SMB / NFS / S3 via rclone), with:
 
 - **Telegram alerts** (multi-recipient)
 - **Locking** (prevents parallel runs)
@@ -39,7 +39,7 @@ A small, production-minded Bash toolkit to run **encrypted Borg backups** from *
 - curl (Telegram)
 - openssh-client (SSH repos)
 
-Install via: `sudo ./install.sh` (installs nfs-common too)
+Install via: `sudo ./install.sh` (installs nfs-common too). The installer can now optionally set up Telegram alerts and create a default NFS source mounted to `/mnt/daten`.
 
 ---
 
@@ -54,17 +54,25 @@ cd /opt/borg-toolkit
 sudo ./install.sh
 ```
 
-### 2) Create the secrets env file
-Copy the example and edit it:
-```bash
-sudo cp -n /opt/borg-toolkit/env.example /etc/borg-toolkit/env
-sudo nano /etc/borg-toolkit/env
-sudo chmod 600 /etc/borg-toolkit/env
-```
+### 2) Run installer prompts (Telegram + optional NFS `/mnt/daten`)
+During `install.sh`, you can directly enter:
+- Telegram Bot Token + Chat IDs (for error alerts)
+- an optional NFS export for `/mnt/daten`
+
+The installer writes these values into `/etc/borg-toolkit/env` and creates `/etc/borg-toolkit/sources.d/daten_nfs.conf` when a NFS export is given.
 
 ### 3) Add at least one source (data to back up)
+
+Default for your use case is `SOURCE_PATHS="/mnt/daten"` in env. If you gave `DATA_NFS_REMOTE` in the installer, the NFS source config is already created automatically.
+
+Optional (SMB source):
 ```bash
 sudo /opt/borg-toolkit/bin/sourcectl.sh add nas1 //10.0.0.10/data /mnt/src/nas1
+```
+
+Optional (NFS source, e.g. raw data share):
+```bash
+sudo /opt/borg-toolkit/bin/sourcectl.sh add-nfs rawdata 10.0.0.30:/export/raw /mnt/src/rawdata
 ```
 
 ### 4) Add at least one repo target
@@ -104,26 +112,29 @@ sudo /opt/borg-toolkit/backup.sh
 
 ## Your retention policy
 
-Configured in `/etc/borg-toolkit/env`:
+Configured in `/etc/borg-toolkit/env` (default values now match your requested lifecycle):
 
-- Keep **everything within 14 days**
-- Keep **1 per day up to 28 days**
-- Keep **1 per week up to 12 weeks (~3 months)**
-- Keep **1 per month forever**
+- Keep **everything for 4 weeks** (`28d`)
+- Keep **1 per day until week 20** (`140` days total)
+- Keep **1 per week until week 52**
+- Keep **1 per month until week 104** (`24` months)
+- After that: nothing older is kept
 
 These map to Borg prune as:
-- `--keep-within=14d`
-- `--keep-daily=28`
-- `--keep-weekly=12`
-- `--keep-monthly=-1`
+- `--keep-within=28d`
+- `--keep-daily=140`
+- `--keep-weekly=52`
+- `--keep-monthly=24`
 
 ---
 
 ## Telegram alerts (multi-recipient)
 
-Set in `/etc/borg-toolkit/env`:
+You can set this during `install.sh` prompts, or manually in `/etc/borg-toolkit/env`:
 - `TG_BOT_TOKEN="123456:ABC..."`
 - `TG_CHAT_IDS="12345,67890,-1001122334455"`
+
+Installer sends a test message when both values are present.
 
 The toolkit sends:
 - ❌ on error (always)
@@ -170,12 +181,30 @@ sudo /opt/borg-toolkit/restore.sh
 ```
 
 It lets you pick:
-- repo
+- endpoint (SSH/SMB/NFS/S3)
+- repo on that endpoint
 - archive
 - target directory
 - optional subpath to restore only part of the archive
 
 ---
+
+
+## Config export/import (for VM rebuild)
+
+Export current toolkit config (without repo keys and without passphrase):
+```bash
+sudo /opt/borg-toolkit/bin/configctl.sh export /root/borg-config.tar.gz
+```
+
+Import on a fresh VM:
+```bash
+sudo /opt/borg-toolkit/bin/configctl.sh import /root/borg-config.tar.gz
+```
+
+After import, set `BORG_PASSPHRASE` again in `/etc/borg-toolkit/env`.
+
+Repo keys are intentionally not in this export. During `repoinit.sh`, the key path is printed with a strong warning so you can store it safely offline.
 
 ## Remote repo bootstrap (blank Ubuntu host)
 
