@@ -92,7 +92,7 @@ Hinweis zu Unterordnern bei NFS:
 ### 4) Mindestens ein Repo-Ziel hinzufügen
 SSH (z. B. Hetzner Storage Box):
 ```bash
-sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh hetzner "ssh://u12345@u12345.your-storagebox.de:23/./borg/repo"
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh hetzner "ssh://u12345@u12345.your-storagebox.de:23/./home/borg/repo"
 ```
 
 SMB-Repo:
@@ -128,7 +128,7 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
 - erstellt einen dedizierten SSH-Key pro Standort unter `/etc/borg-toolkit/ssh-keys/` (Default: **RSA 4096**, optional Ed25519)
 - gibt den Public Key aus, der bei Hetzner hinterlegt werden muss (`authorized_keys`)
 - Hetzner-Host, SSH-Port, SSH-Benutzer
-- Remote-Basisverzeichnis (damit mehrere Borg-Server getrennte Basisverzeichnisse auf einem Endpoint nutzen können)
+- Hetzner-Unterverzeichnis unter `/home` (z. B. `borg/repo-a` oder `/home/borg/repo-a`)
 - startet auf Wunsch direkt `repoinit.sh` (inkl. Anzeige des **REPO KEY**-Pfads und Backup-Hinweis)
 
 `add-nfs-interactive` fragt ab:

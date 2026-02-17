@@ -30,7 +30,7 @@ Notes:
 - purge deletes the repo directory for SMB/S3 mounts only. SSH purge is intentionally not supported.
 
 Examples:
-  repoctl.sh add-ssh hetzner "ssh://u12345@u12345.your-storagebox.de:23/./borg/repo"
+  repoctl.sh add-ssh hetzner "ssh://u12345@u12345.your-storagebox.de:23/./home/borg/repo"
   repoctl.sh add-smb repo_smb //10.0.0.20/backups /mnt/repo/repo_smb borg-repo "vers=3.0,nofail" /etc/borg-toolkit/creds/repo_smb.cred
   repoctl.sh add-s3  repo_s3 "s3remote:bucket/borg-repo" /mnt/repo/repo_s3 "--vfs-cache-mode writes --dir-cache-time 60s"
 EOF
@@ -216,9 +216,17 @@ interactive_add_hetzner(){
   prompt_required host "Hetzner Host (z.B. u12345.your-storagebox.de)"
   prompt_required port "SSH-Port" "23"
   prompt_required user "SSH-User" "u12345"
-  prompt_required base_dir "Remote Base Directory (z.B. /borg/borg-local-a)"
+  prompt_required base_dir "Hetzner Unterverzeichnis unter /home (z.B. borg/borg-local-a oder /home/borg/borg-local-a)"
 
-  base_dir="/${base_dir#/}"
+  base_dir="${base_dir#/}"
+  base_dir="${base_dir%/}"
+  [[ -n "${base_dir}" ]] || die "Ungültiges Hetzner-Unterverzeichnis. Bitte z.B. borg/repo-a angeben."
+
+  if [[ "${base_dir}" == home/* ]]; then
+    base_dir="/${base_dir}"
+  else
+    base_dir="/home/${base_dir}"
+  fi
   repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
   save_repo_ssh "$name" "$repo_url" "$key_file"
   echo "Remote Hetzner-Standort konfiguriert: $repo_url"
