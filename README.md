@@ -51,7 +51,7 @@ sudo mkdir -p /opt
 cd /opt
 sudo git clone https://github.com/dataklo/borg-toolkit.git
 cd /opt/borg-toolkit
-sudo ./install.sh
+bash ./install.sh
 ```
 
 ### 2) Installer-Prompts ausfüllen (Telegram + optional NFS `/mnt/daten`)
