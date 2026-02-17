@@ -92,7 +92,7 @@ EOF
     done
     mv "$tmp" "$CFG"
     echo "Updated source: $NAME"
-    echo "Apply new mount now: ${SCRIPT_DIR}/mountctl.sh mount-source ${NAME}"
+    echo "Apply new mount now: ${SCRIPT_DIR}/sourcectl.sh apply ${NAME}"
     ;;
 
   apply)
