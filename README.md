@@ -1,177 +1,177 @@
 # borg-toolkit
 
-A small, production-minded Bash toolkit to run **encrypted Borg backups** from local paths or mounted sources to **multiple repositories** (SSH / SMB / NFS / S3 via rclone), with:
+Ein kleines, praxisorientiertes Bash-Toolkit für **verschlüsselte Borg-Backups** von lokalen Pfaden oder gemounteten Quellen zu **mehreren Repositories** (SSH / SMB / NFS / S3 via rclone), mit:
 
-- **Telegram alerts** (multi-recipient)
-- **Locking** (prevents parallel runs)
-- **Retention pruning** (within/daily/weekly/monthly)
-- **Healthchecks** (warn if backup is too old)
-- **Reporting** (runtime, delta size, repo sizes, latest archives)
-- **Pre-/Post-hooks** (e.g. DB dumps)
-- **Optional rclone mounts** as systemd services for S3 repos
-- **Remote repo bootstrap** for a blank Ubuntu host (over SSH)
+- **Telegram-Benachrichtigungen** (mehrere Empfänger)
+- **Locking** (verhindert parallele Läufe)
+- **Retention-Pruning** (within/täglich/wöchentlich/monatlich)
+- **Healthchecks** (warnen, wenn das Backup zu alt ist)
+- **Reporting** (Laufzeit, Delta-Größe, Repo-Größen, neueste Archive)
+- **Pre-/Post-Hooks** (z. B. DB-Dumps)
+- **Optionale rclone-Mounts** als systemd-Services für S3-Repos
+- **Remote-Repo-Bootstrap** für einen frischen Ubuntu-Host (per SSH)
 
-> This repository is safe to publish publicly. **Secrets live only in `/etc/borg-toolkit/env`** on your runner and are never committed.
+> Dieses Repository kann sicher öffentlich sein. **Geheimnisse liegen ausschließlich in `/etc/borg-toolkit/env`** auf deinem Runner und werden nie committed.
 
 ---
 
-## Suggested repository name + description
+## Empfohlener Repository-Name + Beschreibung
 
-**Name ideas**
+**Namensideen**
 - `borg-toolkit`
 - `borg-backup-toolkit`
 - `borg-multi-target-backup`
 - `proxmox-borg-backup-runner`
 
-**Short description (GitHub “About”)**
-> Encrypted Borg backups from SMB sources to multiple targets (SSH/SMB/S3 via rclone) with Telegram alerts, systemd timers, retention pruning, healthchecks and restore tooling.
+**Kurzbeschreibung (GitHub „About“)**
+> Verschlüsselte Borg-Backups von SMB-Quellen zu mehreren Zielen (SSH/SMB/S3 via rclone) mit Telegram-Benachrichtigungen, systemd-Timern, Retention-Pruning, Healthchecks und Restore-Tools.
 
 ---
 
-## Requirements (Runner)
+## Voraussetzungen (Runner)
 
-- Debian/Ubuntu (recommended)
+- Debian/Ubuntu (empfohlen)
 - borgbackup
-- rclone (only for S3 repos)
-- cifs-utils (for SMB mounts)
-- nfs-common (for NFS mounts)
-- fuse3 (for rclone mount + optional borg mount)
+- rclone (nur für S3-Repos)
+- cifs-utils (für SMB-Mounts)
+- nfs-common (für NFS-Mounts)
+- fuse3 (für rclone mount + optional borg mount)
 - curl (Telegram)
-- openssh-client (SSH repos)
+- openssh-client (SSH-Repos)
 
-Install via: `sudo ./install.sh` (installs nfs-common too). The installer can now optionally set up Telegram alerts and create a default NFS source mounted to `/mnt/daten`.
+Installation über: `sudo ./install.sh` (installiert auch nfs-common). Der Installer kann jetzt optional Telegram-Benachrichtigungen einrichten und eine Standard-NFS-Quelle auf `/mnt/daten` erstellen.
 
 ---
 
-## Quick start
+## Schnellstart
 
-### 1) Clone + install on the backup runner
+### 1) Klonen + Installation auf dem Backup-Runner
 ```bash
 sudo mkdir -p /opt
 cd /opt
-sudo git clone <YOUR_REPO_URL> borg-toolkit
+sudo git clone https://github.com/dataklo/borg-toolkit.git
 cd /opt/borg-toolkit
 sudo ./install.sh
 ```
 
-### 2) Run installer prompts (Telegram + optional NFS `/mnt/daten`)
-During `install.sh`, you can directly enter:
-- Telegram Bot Token + Chat IDs (for error alerts)
-- an optional NFS export for `/mnt/daten`
+### 2) Installer-Prompts ausfüllen (Telegram + optional NFS `/mnt/daten`)
+Während `install.sh` kannst du direkt eingeben:
+- Telegram Bot Token + Chat-IDs (für Fehlerbenachrichtigungen)
+- einen optionalen NFS-Export für `/mnt/daten`
 
-The installer writes these values into `/etc/borg-toolkit/env` and creates `/etc/borg-toolkit/sources.d/daten_nfs.conf` when a NFS export is given.
+Der Installer schreibt diese Werte in `/etc/borg-toolkit/env` und erstellt `/etc/borg-toolkit/sources.d/daten_nfs.conf`, wenn ein NFS-Export angegeben wurde.
 
-### 3) Add at least one source (data to back up)
+### 3) Mindestens eine Quelle hinzufügen (Daten, die gesichert werden)
 
-`SOURCE_PATHS` is intentionally empty by default, so backups fail fast until you configure a real source. If you gave `DATA_NFS_REMOTE` in the installer, the NFS source config for `/mnt/daten` is created automatically.
+`SOURCE_PATHS` ist absichtlich standardmäßig leer, damit Backups sofort fehlschlagen, bis eine echte Quelle konfiguriert ist. Wenn du im Installer `DATA_NFS_REMOTE` angegeben hast, wird die NFS-Quellenkonfiguration für `/mnt/daten` automatisch erstellt.
 
-Optional (SMB source):
+Optional (SMB-Quelle):
 ```bash
 sudo /opt/borg-toolkit/bin/sourcectl.sh add nas1 //10.0.0.10/data /mnt/src/nas1
 ```
 
-Optional (NFS source, e.g. raw data share):
+Optional (NFS-Quelle, z. B. Rohdaten-Share):
 ```bash
 sudo /opt/borg-toolkit/bin/sourcectl.sh add-nfs rawdata 10.0.0.30:/export/raw /mnt/src/rawdata
 ```
 
-### 4) Add at least one repo target
-SSH (e.g. Hetzner Storage Box):
+### 4) Mindestens ein Repo-Ziel hinzufügen
+SSH (z. B. Hetzner Storage Box):
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh hetzner "ssh://u12345@u12345.your-storagebox.de:23/./borg/repo"
 ```
 
-SMB repo:
+SMB-Repo:
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-smb repo_smb //10.0.0.20/backups /mnt/repo/repo_smb borg-repo
 ```
 
-S3 repo (via rclone remote):
+S3-Repo (via rclone-Remote):
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-s3 repo_s3 "s3remote:bucket/borg-repo" /mnt/repo/repo_s3
 sudo systemctl enable --now rclone-mount@repo_s3.service
 ```
 
-### Interactive repo setup (SSH / Hetzner / NFS)
+### Interaktives Repo-Setup (SSH / Hetzner / NFS)
 
-For guided setup (including SSH key generation + public key output):
+Für eine geführte Einrichtung (inkl. SSH-Key-Erzeugung + Ausgabe des Public Keys):
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh-interactive
 sudo /opt/borg-toolkit/bin/repoctl.sh add-hetzner-interactive
 sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
 ```
 
-`add-ssh-interactive` asks for:
-- repo name
-- creates a dedicated SSH key under `/etc/borg-toolkit/ssh-keys/`
-- prints the public key to copy to the remote host (`authorized_keys`)
-- remote host, port, user
-- remote base directory (so multiple Borg repos/instances are possible)
+`add-ssh-interactive` fragt ab:
+- Repo-Name
+- erstellt einen dedizierten SSH-Key unter `/etc/borg-toolkit/ssh-keys/`
+- gibt den Public Key zum Kopieren auf den Remote-Host aus (`authorized_keys`)
+- Remote-Host, Port, Benutzer
+- Remote-Basisverzeichnis (damit mehrere Borg-Repos/Instanzen möglich sind)
 
 
-`add-hetzner-interactive` asks for:
-- remote location name (repo name)
-- creates one dedicated SSH key per location under `/etc/borg-toolkit/ssh-keys/`
-- prints the public key to add in Hetzner (`authorized_keys`)
-- Hetzner host, SSH port, SSH user
-- remote base directory (so multiple Borg servers can use separate base dirs on one endpoint)
+`add-hetzner-interactive` fragt ab:
+- Name des Remote-Standorts (Repo-Name)
+- erstellt einen dedizierten SSH-Key pro Standort unter `/etc/borg-toolkit/ssh-keys/`
+- gibt den Public Key aus, der bei Hetzner hinterlegt werden muss (`authorized_keys`)
+- Hetzner-Host, SSH-Port, SSH-Benutzer
+- Remote-Basisverzeichnis (damit mehrere Borg-Server getrennte Basisverzeichnisse auf einem Endpoint nutzen können)
 
-`add-nfs-interactive` asks for:
-- repo name
-- NFS remote export (`host:/export/path`)
-- local mountpoint
-- subdirectory for this Borg instance
-- mount options
+`add-nfs-interactive` fragt ab:
+- Repo-Name
+- NFS-Remote-Export (`host:/export/path`)
+- lokaler Mountpoint
+- Unterverzeichnis für diese Borg-Instanz
+- Mount-Optionen
 
-### 5) Initialize the repo(s) (one time)
+### 5) Repo(s) initialisieren (einmalig)
 ```bash
 sudo /opt/borg-toolkit/bin/repoinit.sh hetzner
 sudo /opt/borg-toolkit/bin/repoinit.sh repo_smb
 sudo /opt/borg-toolkit/bin/repoinit.sh repo_s3
 ```
 
-### Typical setup: two endpoints (SSH + NFS) with dedicated subfolders
-If you want exactly two targets (one SSH endpoint and one NFS endpoint), configure both repos and initialize them once:
+### Typisches Setup: zwei Endpunkte (SSH + NFS) mit dedizierten Unterordnern
+Wenn du genau zwei Ziele möchtest (einen SSH-Endpunkt und einen NFS-Endpunkt), konfiguriere beide Repos und initialisiere sie einmal:
 
 ```bash
-# 1) SSH endpoint (e.g. Hetzner Storage Box / remote Borg host)
+# 1) SSH-Endpunkt (z. B. Hetzner Storage Box / Remote-Borg-Host)
 sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh repo_ssh "ssh://backup@ssh-endpoint.example:22/./srv/borg/repo_ssh"
 
-# 2) NFS endpoint (NAS export mounted locally, Borg repo in subfolder "borg-repo-nfs")
+# 2) NFS-Endpunkt (NAS-Export lokal gemountet, Borg-Repo im Unterordner "borg-repo-nfs")
 sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs repo_nfs 10.0.0.30:/export/backups /mnt/repo/repo_nfs borg-repo-nfs
 
-# initialize both repositories once
+# beide Repositories einmalig initialisieren
 sudo /opt/borg-toolkit/bin/repoinit.sh repo_ssh
 sudo /opt/borg-toolkit/bin/repoinit.sh repo_nfs
 ```
 
-Notes:
-- For NFS, `repoctl.sh add-nfs` takes `<host:/export/path> <mountpoint> <subdir>`, so each endpoint can have its own subfolder.
-- For SSH, the path in `REPO_URL` defines the repo path on the remote side (e.g. `/./srv/borg/repo_ssh`).
-- Ensure the remote SSH endpoint is prepared for Borg (see `bin/setup-repo-host.sh` / `bin/bootstrap-remote-repo.sh`).
+Hinweise:
+- Für NFS erwartet `repoctl.sh add-nfs` `<host:/export/path> <mountpoint> <subdir>`, damit jeder Endpunkt seinen eigenen Unterordner haben kann.
+- Für SSH definiert der Pfad in `REPO_URL` den Repo-Pfad auf der Remote-Seite (z. B. `/./srv/borg/repo_ssh`).
+- Stelle sicher, dass der entfernte SSH-Endpunkt für Borg vorbereitet ist (siehe `bin/setup-repo-host.sh` / `bin/bootstrap-remote-repo.sh`).
 
-### Optional: use SOURCE_PATHS from env
-If you prefer to mount your NAS data once (e.g. via NFS) and back up a single directory, set in `/etc/borg-toolkit/env`:
+### Optional: SOURCE_PATHS aus env nutzen
+Wenn du deine NAS-Daten einmal mounten möchtest (z. B. via NFS) und ein einzelnes Verzeichnis sichern willst, setze in `/etc/borg-toolkit/env`:
 - `SOURCE_PATHS="/mnt/src/nfs1"`
 
-### 6) Run a backup now
+### 6) Backup jetzt ausführen
 ```bash
 sudo /opt/borg-toolkit/backup.sh
 ```
 
 ---
 
-## Your retention policy
+## Deine Retention-Policy
 
-Configured in `/etc/borg-toolkit/env` (default values now match your requested lifecycle):
+Konfiguriert in `/etc/borg-toolkit/env` (Standardwerte entsprechen jetzt deinem gewünschten Lifecycle):
 
-- Keep **everything for 4 weeks** (`28d`)
-- Keep **1 per day until week 20** (`140` days total)
-- Keep **1 per week until week 52**
-- Keep **1 per month until week 104** (`24` months)
-- After that: nothing older is kept
+- **Alles 4 Wochen aufbewahren** (`28d`)
+- **1 pro Tag bis Woche 20 aufbewahren** (`140` Tage insgesamt)
+- **1 pro Woche bis Woche 52 aufbewahren**
+- **1 pro Monat bis Woche 104 aufbewahren** (`24` Monate)
+- Danach: nichts Älteres wird behalten
 
-These map to Borg prune as:
+Das entspricht in Borg prune:
 - `--keep-within=28d`
 - `--keep-daily=140`
 - `--keep-weekly=52`
@@ -179,119 +179,156 @@ These map to Borg prune as:
 
 ---
 
-## Telegram alerts (multi-recipient)
+## Komprimierung für langsame Standorte / teuren Cloud-Speicher
 
-You can set this during `install.sh` prompts, or manually in `/etc/borg-toolkit/env`:
+Standard ist aktuell:
+- `COMPRESSION="zstd,19"`
+
+Wenn Bandbreite knapp ist und Cloud-Speicher teuer ist, setze in
+`/etc/borg-toolkit/env`:
+
+```bash
+COMPRESSION="zstd,19"
+```
+
+Noch stärker (aber deutlich CPU-intensiver) wäre z. B.:
+
+```bash
+COMPRESSION="zstd,22"
+```
+
+Praxis-Tipp: Wenn genügend CPU verfügbar ist, bleibe bei `zstd,19` für maximale Kompression im Alltag.
+Für noch stärkere Kompression kannst du `zstd,22` testen (deutlich mehr CPU-Zeit).
+
+### Multicore / CPU-Auslastung
+
+Aktueller Stand im Toolkit: In `backup.sh` wird Borg mit `--compression "${COMPRESSION:-zstd,19}"`
+aufgerufen. Es gibt derzeit **keine eigene Toolkit-Option**, um eine feste Anzahl Kerne zu erzwingen.
+
+Das heißt in der Praxis:
+- Das Toolkit selbst verteilt den Job nicht aktiv über mehrere Prozesse/Kerne.
+- Wie viele Kerne effektiv genutzt werden, hängt vom verwendeten Borg-/zstd-Stack und vom Datenprofil ab.
+- Bei hoher Komprimierung steigt die CPU-Last deutlich; nicht jede Umgebung skaliert dabei auf alle vCPUs.
+
+Wenn du möchtest, kann ich als nächsten Schritt eine optionale CPU-Steuerung ergänzen (z. B. über
+`taskset`/`nice`/`ionice` oder systemd-Resource-Limits), damit du die Last pro Standort gezielt begrenzen
+oder besser ausreizen kannst.
+
+---
+
+## Telegram-Benachrichtigungen (mehrere Empfänger)
+
+Du kannst das während der `install.sh`-Prompts setzen oder manuell in `/etc/borg-toolkit/env`:
 - `TG_BOT_TOKEN="123456:ABC..."`
 - `TG_CHAT_IDS="12345,67890,-1001122334455"`
 
-Installer sends a test message when both values are present.
+Der Installer sendet eine Testnachricht, wenn beide Werte vorhanden sind.
 
-The toolkit sends:
-- ❌ on error (always)
-- ⚠️ if a run is skipped due to a running instance
-- ⚠️ if backups are too old (healthcheck)
-- ✅ optional success messages (disable via `TG_SILENT_OK=1`)
-
----
-
-## Healthcheck: “backup too old”
-
-Runs hourly via systemd timer. If the last successful backup is older than `HEALTH_MAX_AGE_HOURS` (default 26), it sends a Telegram warning.
-
-Optional: it can also check each repo for a latest archive and include it in the warning.
+Das Toolkit sendet:
+- ❌ bei Fehlern (immer)
+- ⚠️ wenn ein Lauf wegen einer bereits laufenden Instanz übersprungen wird
+- ⚠️ wenn Backups zu alt sind (Healthcheck)
+- ✅ optionale Erfolgsmeldungen (deaktivierbar über `TG_SILENT_OK=1`)
 
 ---
 
-## Pre-/Post-hooks
+## Healthcheck: „Backup zu alt“
 
-Add executable scripts:
+Läuft stündlich über einen systemd-Timer. Wenn das letzte erfolgreiche Backup älter als `HEALTH_MAX_AGE_HOURS` ist (Standard 26), wird eine Telegram-Warnung gesendet.
+
+Optional kann pro Repo auch das neueste Archiv geprüft und in die Warnung aufgenommen werden.
+
+---
+
+## Pre-/Post-Hooks
+
+Füge ausführbare Skripte hinzu:
 - `/etc/borg-toolkit/hooks/pre.d/*.sh`
 - `/etc/borg-toolkit/hooks/post.d/*.sh`
 
-Common use cases:
-- dump databases
-- stop/start containers briefly (only if you really need consistency)
-- generate app exports
+Häufige Anwendungsfälle:
+- Datenbank-Dumps
+- Container kurz stoppen/starten (nur wenn du wirklich Konsistenz brauchst)
+- App-Exporte erzeugen
 
-Hooks run on the runner (same container/VM that runs borg).
-
----
-
-## Weekly `borg check`
-
-A weekly timer runs `borg check` (configurable; can be heavy). It will alert on failure.
+Hooks laufen auf dem Runner (gleicher Container/VM, auf dem borg läuft).
 
 ---
 
-## Interactive repo removal
+## Wöchentlicher `borg check`
 
-To remove repos with a selection menu:
+Ein wöchentlicher Timer führt `borg check` aus (konfigurierbar; kann ressourcenintensiv sein). Bei Fehlern wird benachrichtigt.
+
+---
+
+## Interaktive Repo-Entfernung
+
+Zum Entfernen von Repos mit Auswahlmenü:
 
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh remove
 ```
 
-The wizard can optionally delete repository data/folders after confirmation:
-- SSH: optional remote `rm -rf` of the configured repo path
-- NFS/SMB: optional deletion of repo subdir and cleanup of local mountpoint
-- S3: optional deletion of local rclone mountpoint
+Der Assistent kann nach Bestätigung optional Repository-Daten/Ordner löschen:
+- SSH: optionales entferntes `rm -rf` des konfigurierten Repo-Pfads
+- NFS/SMB: optionale Löschung des Repo-Unterordners und Bereinigung des lokalen Mountpoints
+- S3: optionale Löschung des lokalen rclone-Mountpoints
 
-## Restore
+## Wiederherstellung
 
-Interactive restore:
+Interaktive Wiederherstellung:
 ```bash
 sudo /opt/borg-toolkit/restore.sh
 ```
 
-It lets you pick:
-- endpoint (SSH/SMB/NFS/S3)
-- repo on that endpoint
-- archive
-- target directory
-- optional subpath to restore only part of the archive
+Du kannst auswählen:
+- Endpunkt (SSH/SMB/NFS/S3)
+- Repo auf diesem Endpunkt
+- Archiv
+- Zielverzeichnis
+- optionalen Unterpfad, um nur einen Teil des Archivs wiederherzustellen
 
 ---
 
 
-## Config export/import (for VM rebuild)
+## Konfigurations-Export/Import (für VM-Neuaufbau)
 
-Export current toolkit config (without repo keys and without passphrase):
+Aktuelle Toolkit-Konfiguration exportieren (ohne Repo-Keys und ohne Passphrase):
 ```bash
 sudo /opt/borg-toolkit/bin/configctl.sh export /root/borg-config.tar.gz
 ```
 
-Import on a fresh VM:
+Import auf einer frischen VM:
 ```bash
 sudo /opt/borg-toolkit/bin/configctl.sh import /root/borg-config.tar.gz
 ```
 
-After import, set `BORG_PASSPHRASE` again in `/etc/borg-toolkit/env`.
+Nach dem Import `BORG_PASSPHRASE` in `/etc/borg-toolkit/env` erneut setzen.
 
-Repo keys are intentionally not in this export. During `repoinit.sh`, the key path is printed with a strong warning so you can store it safely offline.
+Repo-Keys sind absichtlich nicht in diesem Export enthalten. Während `repoinit.sh` wird der Key-Pfad mit einer deutlichen Warnung ausgegeben, damit du ihn sicher offline speichern kannst.
 
-## Remote repo bootstrap (blank Ubuntu host)
+## Remote-Repo-Bootstrap (frischer Ubuntu-Host)
 
-From the runner:
+Vom Runner aus:
 ```bash
 sudo /opt/borg-toolkit/bin/bootstrap-remote-repo.sh \
   --host 1.2.3.4 --port 22 --ssh-user root \
   --backup-user backup --repo-path /srv/borg/repo
 ```
 
-Then add the repo as SSH target and run `repoinit.sh`.
+Danach das Repo als SSH-Ziel hinzufügen und `repoinit.sh` ausführen.
 
 ---
 
-## Security notes
+## Sicherheitshinweise
 
-- This repo is public by design.
-- Never commit `/etc/borg-toolkit/env` or any credential file.
-- Use strong passphrases and protect SSH keys.
-- Consider append-only repo mode (see `APPEND_ONLY=1` in env) for ransomware resistance.
+- Dieses Repo ist absichtlich öffentlich.
+- Niemals `/etc/borg-toolkit/env` oder andere Credential-Dateien committen.
+- Verwende starke Passphrasen und schütze SSH-Keys.
+- Erwäge den Append-only-Modus des Repos (siehe `APPEND_ONLY=1` in env) für bessere Ransomware-Resistenz.
 
 ---
 
-## License
+## Lizenz
 
-MIT (see LICENSE).
+MIT (siehe LICENSE).
