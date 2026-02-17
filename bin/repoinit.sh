@@ -32,8 +32,14 @@ parse_ssh_repo_url(){
     SSH_HOST_PARSED="$hostpart"
     SSH_PORT_PARSED="22"
   fi
-  SSH_REPO_PATH_PARSED="${path#/./}"
-  SSH_REPO_PATH_PARSED="/${SSH_REPO_PATH_PARSED#/}"
+
+  if [[ "$path" == /./* ]]; then
+    SSH_REPO_PATH_PARSED="${path#/./}"
+    SSH_REPO_IS_RELATIVE="1"
+  else
+    SSH_REPO_PATH_PARSED="/${path#/}"
+    SSH_REPO_IS_RELATIVE="0"
+  fi
 }
 
 # Ensure mount (for mount-based repos)
@@ -43,11 +49,19 @@ fi
 
 if [[ "${TYPE}" == "ssh" ]]; then
   if parse_ssh_repo_url "${REPO_URL}"; then
-    echo "==> ensure remote parent dir: $(dirname "${SSH_REPO_PATH_PARSED}")"
+    local_remote_parent=""
+    if [[ "${SSH_REPO_IS_RELATIVE}" == "1" ]]; then
+      echo "==> ensure remote parent dir (relative): $(dirname "${SSH_REPO_PATH_PARSED}")"
+      local_remote_parent="./$(dirname "${SSH_REPO_PATH_PARSED}")"
+    else
+      echo "==> ensure remote parent dir: $(dirname "${SSH_REPO_PATH_PARSED}")"
+      local_remote_parent="$(dirname "${SSH_REPO_PATH_PARSED}")"
+    fi
+
     ssh -p "${SSH_PORT_PARSED}" \
       -o StrictHostKeyChecking=accept-new \
       "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" \
-      "mkdir -p '$(dirname "${SSH_REPO_PATH_PARSED}")'"
+      "mkdir -p '${local_remote_parent}'"
   fi
 elif [[ "${TYPE}" == "smb" || "${TYPE}" == "nfs" ]]; then
   echo "==> ensure local repo dir: ${REPO_URL}"
