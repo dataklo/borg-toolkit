@@ -1,0 +1,13 @@
+[Unit]
+Description=Mount borg-toolkit sources and mount-based repositories at boot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=CONFIG_DIR=/etc/borg-toolkit
+ExecStart=/opt/borg-toolkit/bin/mountctl.sh mount-all
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

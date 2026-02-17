@@ -16,6 +16,7 @@ Usage:
   sourcectl.sh add <name> <//host/share> <mountpoint> [opts] [credfile]
   sourcectl.sh add-nfs <name> <host:/export/path> <mountpoint> [opts]
   sourcectl.sh update <name> key=value [key=value...]
+  sourcectl.sh apply <name>
   sourcectl.sh remove <name>
 
 Notes:
@@ -91,6 +92,23 @@ EOF
     done
     mv "$tmp" "$CFG"
     echo "Updated source: $NAME"
+    echo "Apply new mount now: ${SCRIPT_DIR}/mountctl.sh mount-source ${NAME}"
+    ;;
+
+  apply)
+    require_root
+    NAME="${1:-}"
+    [[ -n "$NAME" ]] || { usage; exit 1; }
+    valid_name "$NAME"
+    CFG="${SOURCES_DIR}/${NAME}.conf"
+    [[ -f "$CFG" ]] || die "No such source: $NAME"
+    load_conf "$CFG"
+
+    if mountpoint -q "$MOUNTPOINT"; then
+      umount "$MOUNTPOINT"
+    fi
+    "${SCRIPT_DIR}/mountctl.sh" mount-source "$NAME"
+    findmnt "$MOUNTPOINT"
     ;;
 
   remove)

@@ -77,6 +77,19 @@ case "$CMD" in
     done
     ;;
 
+  mount-source)
+    NAME="${1:-}"; [[ -n "$NAME" ]] || die "Usage: mountctl.sh mount-source <name>"
+    valid_name "$NAME"
+    cfg="${SOURCES_DIR}/${NAME}.conf"
+    [[ -f "$cfg" ]] || die "No such source: $NAME"
+    load_conf "$cfg"
+    case "${TYPE:-}" in
+      smb) mount_smb "$REMOTE" "$MOUNTPOINT" "$CREDENTIALS" "$OPTIONS" ;;
+      nfs) mount_nfs "$REMOTE" "$MOUNTPOINT" "$OPTIONS" ;;
+      *) die "Unknown source TYPE in $cfg" ;;
+    esac
+    ;;
+
   mount-repo)
     NAME="${1:-}"; [[ -n "$NAME" ]] || die "Usage: mountctl.sh mount-repo <name>"
     cfg="${REPOS_DIR}/${NAME}.conf"
@@ -108,5 +121,5 @@ case "$CMD" in
     ;;
 
   *)
-    echo "Usage: mountctl.sh mount-all | umount-all | mount-repo <name>"; exit 1;;
+    echo "Usage: mountctl.sh mount-all | umount-all | mount-repo <name> | mount-source <name>"; exit 1;;
 esac
