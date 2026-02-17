@@ -14,20 +14,40 @@ REPOS_DIR="${CONFIG_DIR}/repos.d"
 
 is_mounted(){ mountpoint -q "$1"; }
 
+sanitize_mount_opts(){
+  local opts="${1:-defaults}" out=() IFS=',' item
+  for item in $opts; do
+    item="${item// /}"
+    case "$item" in
+      ""|nofail|_netdev|x-systemd.automount|x-systemd.device-timeout=*|x-systemd.mount-timeout=*)
+        ;;
+      *) out+=("$item") ;;
+    esac
+  done
+  if [[ ${#out[@]} -eq 0 ]]; then
+    echo "defaults"
+  else
+    local joined
+    joined="$(IFS=,; echo "${out[*]}")"
+    echo "$joined"
+  fi
+}
+
 mount_nfs(){
-  local remote="$1" mp="$2" opts="$3"
+  local remote="$1" mp="$2" opts_raw="$3" opts
+  opts="$(sanitize_mount_opts "$opts_raw")"
   mkdir -p "$mp"
   if is_mounted "$mp"; then return 0; fi
   mount -t nfs "$remote" "$mp" -o "$opts"
 }
 
 mount_smb(){
-  local remote="$1" mp="$2" cred="$3" opts="$4"
+  local remote="$1" mp="$2" cred="$3" opts_raw="$4" opts
+  opts="$(sanitize_mount_opts "$opts_raw")"
   mkdir -p "$mp"
   if is_mounted "$mp"; then return 0; fi
   mount -t cifs "$remote" "$mp" -o "credentials=${cred},${opts}"
 }
-
 umount_mp(){
   local mp="$1"
   if is_mounted "$mp"; then umount "$mp"; fi

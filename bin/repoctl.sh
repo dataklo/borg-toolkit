@@ -25,7 +25,7 @@ Usage:
   repoctl.sh purge <name> --i-know-what-im-doing <name>
 
 Notes:
-- NFS opts default: NFS_DEFAULT_OPTS from env
+- NFS opts default: NFS_DEFAULT_OPTS from env (fstab-only options are ignored on live mounts)
 - S3 repos are mounted via systemd: rclone-mount@<name>.service
 - purge deletes the repo directory for SMB/S3 mounts only. SSH purge is intentionally not supported.
 
@@ -242,7 +242,7 @@ interactive_add_nfs(){
   prompt_required remote "NFS Remote (host:/export/path)"
   prompt_required mountpoint "Lokaler Mountpoint" "/mnt/repo/${name}"
   prompt_required subdir "Unterordner für diese Borg-Instanz" "borg-repo"
-  prompt_required opts "NFS Optionen" "${NFS_DEFAULT_OPTS:-defaults,nofail}"
+  prompt_required opts "NFS Optionen" "${NFS_DEFAULT_OPTS:-defaults}"
   save_repo_nfs "$name" "$remote" "$mountpoint" "$subdir" "$opts"
   echo "NFS repo configured: ${mountpoint}/${subdir}"
 }
@@ -364,7 +364,7 @@ EOF
 
   add-nfs)
     require_root
-    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; SUBDIR="${4:-}"; OPTS="${5:-${NFS_DEFAULT_OPTS:-defaults,nofail}}"
+    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; SUBDIR="${4:-}"; OPTS="${5:-${NFS_DEFAULT_OPTS:-defaults}}"
     [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" && -n "$SUBDIR" ]] || { usage; exit 1; }
     save_repo_nfs "$NAME" "$REMOTE" "$MOUNTPOINT" "$SUBDIR" "$OPTS"
     ;;
