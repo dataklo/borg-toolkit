@@ -70,6 +70,11 @@ read -rp "Repo-Index auswählen: " repo_idx
 REPO="${repo_urls[$repo_idx]:-}"
 [[ -n "$REPO" ]] || die "Ungültige Repo-Auswahl."
 
+selected_name="${repo_names[$repo_idx]}"
+selected_cfg="${CONFIG_DIR}/repos.d/${selected_name}.conf"
+load_conf "$selected_cfg"
+configure_repo_access
+
 echo
 echo "Letzte Archive (max 50):"
 borg list "$REPO" | tail -n 50

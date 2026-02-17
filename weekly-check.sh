@@ -26,6 +26,7 @@ for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
   load_conf "$cfg"
   repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
   repo_url="${REPO_URL:?Missing REPO_URL in $cfg}"
+  configure_repo_access
   borg check -v --verify-data "$repo_url" $(append_only_args)
   telegram_send "✅ Borg check OK: ${repo_name} on ${HOST}"
 done

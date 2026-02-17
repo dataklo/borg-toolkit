@@ -32,6 +32,7 @@ if (( age_sec > max_sec )); then
       load_conf "$cfg"
       repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
       repo_url="${REPO_URL:?Missing REPO_URL in $cfg}"
+      configure_repo_access
       latest="$(borg list "$repo_url" 2>/dev/null | tail -n 1 || echo 'unreachable')"
       msg+="\n${repo_name}: ${latest}"
     done
