@@ -97,7 +97,7 @@ for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
   out_create="$(borg create \
     $(append_only_args) \
     --stats --verbose \
-    --compression "${COMPRESSION:-zstd,6}" \
+    --compression "${COMPRESSION:-zstd,19}" \
     $( [[ "${ONE_FILE_SYSTEM:-1}" == "1" ]] && echo "--one-file-system" ) \
     "${EXCLUDES[@]}" \
     "${repo_url}::${ARCHIVE}" \
