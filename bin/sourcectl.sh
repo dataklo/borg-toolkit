@@ -35,7 +35,7 @@ case "$CMD" in
 
   add)
     require_root
-    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; OPTS="${4:-${SMB_DEFAULT_OPTS:-vers=3.0,iocharset=utf8,ro,nofail}}"; CREDFILE="${5:-${CONFIG_DIR}/creds/${NAME}.cred}"
+    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; OPTS="${4:-${SMB_DEFAULT_OPTS:-vers=3.0,iocharset=utf8,ro}}"; CREDFILE="${5:-${CONFIG_DIR}/creds/${NAME}.cred}"
     [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" ]] || { usage; exit 1; }
     valid_name "$NAME"
     mkdir -p "$SOURCES_DIR"
@@ -55,7 +55,7 @@ EOF
 
   add-nfs)
     require_root
-    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; OPTS="${4:-${NFS_DEFAULT_OPTS:-defaults,nofail}}"
+    NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; OPTS="${4:-${NFS_DEFAULT_OPTS:-defaults}}"
     [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" ]] || { usage; exit 1; }
     valid_name "$NAME"
     mkdir -p "$SOURCES_DIR"

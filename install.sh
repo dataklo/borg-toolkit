@@ -58,7 +58,7 @@ SOURCE_NAME="daten_nfs"
 TYPE="nfs"
 REMOTE="${DATA_NFS_REMOTE}"
 MOUNTPOINT="/mnt/daten"
-OPTIONS="${DATA_NFS_OPTS:-defaults,nofail}"
+OPTIONS="${DATA_NFS_OPTS:-defaults}"
 CFG
   echo "Created NFS source config: /etc/borg-toolkit/sources.d/daten_nfs.conf"
 fi

@@ -15,9 +15,43 @@ CFG="${CONFIG_DIR}/repos.d/${NAME}.conf"
 load_conf "$CFG"
 configure_repo_access
 
-# Ensure mount (for smb/s3)
-if [[ "${TYPE}" == "smb" || "${TYPE}" == "s3" ]]; then
+parse_ssh_repo_url(){
+  local repo_url="$1"
+  local rest hostpart path
+  [[ "$repo_url" == ssh://* ]] || return 1
+  rest="${repo_url#ssh://}"
+  [[ "$rest" == *@* ]] || return 1
+  SSH_USER_PARSED="${rest%%@*}"
+  rest="${rest#*@}"
+  hostpart="${rest%%/*}"
+  path="/${rest#*/}"
+  if [[ "$hostpart" == *:* ]]; then
+    SSH_HOST_PARSED="${hostpart%%:*}"
+    SSH_PORT_PARSED="${hostpart##*:}"
+  else
+    SSH_HOST_PARSED="$hostpart"
+    SSH_PORT_PARSED="22"
+  fi
+  SSH_REPO_PATH_PARSED="${path#/./}"
+  SSH_REPO_PATH_PARSED="/${SSH_REPO_PATH_PARSED#/}"
+}
+
+# Ensure mount (for mount-based repos)
+if [[ "${TYPE}" == "smb" || "${TYPE}" == "nfs" || "${TYPE}" == "s3" ]]; then
   /opt/borg-toolkit/bin/mountctl.sh mount-repo "$NAME"
+fi
+
+if [[ "${TYPE}" == "ssh" ]]; then
+  if parse_ssh_repo_url "${REPO_URL}"; then
+    echo "==> ensure remote parent dir: $(dirname "${SSH_REPO_PATH_PARSED}")"
+    ssh -p "${SSH_PORT_PARSED}" \
+      -o StrictHostKeyChecking=accept-new \
+      "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" \
+      "mkdir -p '$(dirname "${SSH_REPO_PATH_PARSED}")'"
+  fi
+elif [[ "${TYPE}" == "smb" || "${TYPE}" == "nfs" ]]; then
+  echo "==> ensure local repo dir: ${REPO_URL}"
+  mkdir -p "${REPO_URL}"
 fi
 
 mkdir -p "${STATE_DIR}/keys"
