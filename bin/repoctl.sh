@@ -15,6 +15,7 @@ Usage:
   repoctl.sh list
   repoctl.sh add-ssh <name> <repo_url>
   repoctl.sh add-ssh-interactive
+  repoctl.sh add-hetzner-interactive
   repoctl.sh add-smb <name> <//host/share> <mountpoint> <subdir> [opts] [credfile]
   repoctl.sh add-nfs <name> <host:/export/path> <mountpoint> <subdir> [opts]
   repoctl.sh add-nfs-interactive
@@ -159,6 +160,47 @@ interactive_add_ssh(){
   echo "Stored SSH key path: $key_file"
 }
 
+interactive_add_hetzner(){
+  require_root
+  local name host port user base_dir key_dir key_file repo_url
+
+  echo "Interaktiver Hetzner-Standort-Assistent"
+  echo ""
+  prompt_required name "Name für den Remote-Standort"
+  valid_name "$name"
+
+  key_dir="${CONFIG_DIR}/ssh-keys"
+  key_file="${key_dir}/${name}_ed25519"
+  mkdir -p "$key_dir"
+  chmod 700 "$key_dir" || true
+
+  if [[ -f "$key_file" ]]; then
+    echo "SSH-Key für Standort '$name' existiert bereits: $key_file"
+  else
+    echo "Generiere standort-spezifischen SSH-Key für '$name' ..."
+    ssh-keygen -t ed25519 -N "" -C "borg-toolkit:hetzner:${name}" -f "$key_file" >/dev/null
+    chmod 600 "$key_file" || true
+    chmod 644 "${key_file}.pub" || true
+  fi
+
+  echo
+  echo "=== Public Key (bei Hetzner hinterlegen) ==="
+  cat "${key_file}.pub"
+  echo "============================================"
+  echo
+
+  prompt_required host "Hetzner Host (z.B. u12345.your-storagebox.de)"
+  prompt_required port "SSH-Port" "23"
+  prompt_required user "SSH-User" "u12345"
+  prompt_required base_dir "Remote Base Directory (z.B. /borg/borg-local-a)"
+
+  base_dir="/${base_dir#/}"
+  repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
+  save_repo_ssh "$name" "$repo_url" "$key_file"
+  echo "Remote Hetzner-Standort konfiguriert: $repo_url"
+  echo "SSH-Key für diesen Standort: $key_file"
+}
+
 interactive_add_nfs(){
   require_root
   local name remote mountpoint subdir opts
@@ -259,6 +301,10 @@ case "$CMD" in
 
   add-ssh-interactive)
     interactive_add_ssh
+    ;;
+
+  add-hetzner-interactive)
+    interactive_add_hetzner
     ;;
 
   add-smb)

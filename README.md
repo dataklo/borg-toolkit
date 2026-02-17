@@ -92,11 +92,12 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-s3 repo_s3 "s3remote:bucket/borg-repo"
 sudo systemctl enable --now rclone-mount@repo_s3.service
 ```
 
-### Interactive repo setup (SSH / NFS)
+### Interactive repo setup (SSH / Hetzner / NFS)
 
 For guided setup (including SSH key generation + public key output):
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh-interactive
+sudo /opt/borg-toolkit/bin/repoctl.sh add-hetzner-interactive
 sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
 ```
 
@@ -106,6 +107,14 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
 - prints the public key to copy to the remote host (`authorized_keys`)
 - remote host, port, user
 - remote base directory (so multiple Borg repos/instances are possible)
+
+
+`add-hetzner-interactive` asks for:
+- remote location name (repo name)
+- creates one dedicated SSH key per location under `/etc/borg-toolkit/ssh-keys/`
+- prints the public key to add in Hetzner (`authorized_keys`)
+- Hetzner host, SSH port, SSH user
+- remote base directory (so multiple Borg servers can use separate base dirs on one endpoint)
 
 `add-nfs-interactive` asks for:
 - repo name
