@@ -33,3 +33,12 @@ append_only_args(){
     echo "--append-only"
   fi
 }
+
+configure_repo_access(){
+  unset BORG_RSH
+  if [[ "${TYPE:-}" == "ssh" && -n "${SSH_KEY_PATH:-}" ]]; then
+    [[ -f "${SSH_KEY_PATH}" ]] || die "SSH key not found: ${SSH_KEY_PATH}"
+    BORG_RSH="ssh -i ${SSH_KEY_PATH} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+    export BORG_RSH
+  fi
+}

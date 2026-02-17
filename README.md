@@ -111,10 +111,11 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
 
 `add-hetzner-interactive` fragt ab:
 - Name des Remote-Standorts (Repo-Name)
-- erstellt einen dedizierten SSH-Key pro Standort unter `/etc/borg-toolkit/ssh-keys/`
+- erstellt einen dedizierten SSH-Key pro Standort unter `/etc/borg-toolkit/ssh-keys/` (Default: **RSA 4096**, optional Ed25519)
 - gibt den Public Key aus, der bei Hetzner hinterlegt werden muss (`authorized_keys`)
 - Hetzner-Host, SSH-Port, SSH-Benutzer
 - Remote-Basisverzeichnis (damit mehrere Borg-Server getrennte Basisverzeichnisse auf einem Endpoint nutzen können)
+- startet auf Wunsch direkt `repoinit.sh` (inkl. Anzeige des **REPO KEY**-Pfads und Backup-Hinweis)
 
 `add-nfs-interactive` fragt ab:
 - Repo-Name
@@ -148,6 +149,7 @@ sudo /opt/borg-toolkit/bin/repoinit.sh repo_nfs
 Hinweise:
 - Für NFS erwartet `repoctl.sh add-nfs` `<host:/export/path> <mountpoint> <subdir>`, damit jeder Endpunkt seinen eigenen Unterordner haben kann.
 - Für SSH definiert der Pfad in `REPO_URL` den Repo-Pfad auf der Remote-Seite (z. B. `/./srv/borg/repo_ssh`).
+- Für SSH-Repos mit `SSH_KEY_PATH` setzt das Toolkit intern `BORG_RSH` (IdentityFile + IdentitiesOnly), damit wirklich der hinterlegte Schlüssel genutzt wird.
 - Stelle sicher, dass der entfernte SSH-Endpunkt für Borg vorbereitet ist (siehe `bin/setup-repo-host.sh` / `bin/bootstrap-remote-repo.sh`).
 
 ### Optional: SOURCE_PATHS aus env nutzen

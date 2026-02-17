@@ -13,6 +13,7 @@ NAME="${1:-}"
 
 CFG="${CONFIG_DIR}/repos.d/${NAME}.conf"
 load_conf "$CFG"
+configure_repo_access
 
 # Ensure mount (for smb/s3)
 if [[ "${TYPE}" == "smb" || "${TYPE}" == "s3" ]]; then

@@ -162,7 +162,7 @@ interactive_add_ssh(){
 
 interactive_add_hetzner(){
   require_root
-  local name host port user base_dir key_dir key_file repo_url
+  local name host port user base_dir key_dir key_file repo_url key_type key_bits key_label
 
   echo "Interaktiver Hetzner-Standort-Assistent"
   echo ""
@@ -170,15 +170,39 @@ interactive_add_hetzner(){
   valid_name "$name"
 
   key_dir="${CONFIG_DIR}/ssh-keys"
-  key_file="${key_dir}/${name}_ed25519"
+  key_file="${key_dir}/${name}_ssh"
   mkdir -p "$key_dir"
   chmod 700 "$key_dir" || true
+
+  echo "Hinweis: Ed25519-Keys sind kurz, aber kryptografisch sehr stark."
+  echo "Wenn du explizit einen längeren Key möchtest, nutze RSA 4096."
+  read -r -p "SSH-Key-Typ [rsa4096/ed25519] (Default: rsa4096): " key_type
+  key_type="${key_type:-rsa4096}"
+  case "${key_type,,}" in
+    rsa4096|rsa)
+      key_type="rsa"
+      key_bits="4096"
+      key_label="RSA 4096"
+      ;;
+    ed25519)
+      key_type="ed25519"
+      key_bits=""
+      key_label="Ed25519"
+      ;;
+    *)
+      die "Ungültiger SSH-Key-Typ: ${key_type} (erlaubt: rsa4096, ed25519)"
+      ;;
+  esac
 
   if [[ -f "$key_file" ]]; then
     echo "SSH-Key für Standort '$name' existiert bereits: $key_file"
   else
-    echo "Generiere standort-spezifischen SSH-Key für '$name' ..."
-    ssh-keygen -t ed25519 -N "" -C "borg-toolkit:hetzner:${name}" -f "$key_file" >/dev/null
+    echo "Generiere standort-spezifischen ${key_label}-SSH-Key für '$name' ..."
+    if [[ "$key_type" == "rsa" ]]; then
+      ssh-keygen -t rsa -b "$key_bits" -o -a 100 -N "" -C "borg-toolkit:hetzner:${name}" -f "$key_file" >/dev/null
+    else
+      ssh-keygen -t ed25519 -a 100 -N "" -C "borg-toolkit:hetzner:${name}" -f "$key_file" >/dev/null
+    fi
     chmod 600 "$key_file" || true
     chmod 644 "${key_file}.pub" || true
   fi
@@ -199,6 +223,15 @@ interactive_add_hetzner(){
   save_repo_ssh "$name" "$repo_url" "$key_file"
   echo "Remote Hetzner-Standort konfiguriert: $repo_url"
   echo "SSH-Key für diesen Standort: $key_file"
+
+  echo
+  echo "WICHTIG: Hinterlege den obigen Public Key zuerst im Hetzner Storage Box / SSH-Key-Panel."
+  if ! prompt_yes_no "Soll jetzt die Initialisierung (borg init + Key-Export) gestartet werden?" "y"; then
+    echo "Übersprungen. Später manuell ausführen: /opt/borg-toolkit/bin/repoinit.sh ${name}"
+    return 0
+  fi
+
+  /opt/borg-toolkit/bin/repoinit.sh "$name"
 }
 
 interactive_add_nfs(){
