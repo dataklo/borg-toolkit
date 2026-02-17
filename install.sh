@@ -72,11 +72,13 @@ cp -f systemd/healthcheck.timer /etc/systemd/system/
 cp -f systemd/weekly-check.service /etc/systemd/system/
 cp -f systemd/weekly-check.timer /etc/systemd/system/
 cp -f systemd/rclone-mount@.service /etc/systemd/system/
+cp -f systemd/source-mounts.service /etc/systemd/system/
 
 systemctl daemon-reload
 systemctl enable --now backup.timer
 systemctl enable --now healthcheck.timer
 systemctl enable --now weekly-check.timer
+systemctl enable --now source-mounts.service
 
 # Optional telegram test message when fully configured
 if [[ -n "${TG_BOT_TOKEN:-}" && -n "${TG_CHAT_IDS:-}" ]]; then

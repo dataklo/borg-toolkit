@@ -61,6 +61,8 @@ Während `install.sh` kannst du direkt eingeben:
 
 Der Installer schreibt diese Werte in `/etc/borg-toolkit/env` und erstellt `/etc/borg-toolkit/sources.d/daten_nfs.conf`, wenn ein NFS-Export angegeben wurde.
 
+Zusätzlich aktiviert der Installer `source-mounts.service`, damit NFS/SMB-Quellen beim Boot (nach Netzwerkverfügbarkeit) wieder eingehängt werden.
+
 ### 3) Mindestens eine Quelle hinzufügen (Daten, die gesichert werden)
 
 `SOURCE_PATHS` ist absichtlich standardmäßig leer, damit Backups sofort fehlschlagen, bis eine echte Quelle konfiguriert ist. Wenn du im Installer `DATA_NFS_REMOTE` angegeben hast, wird die NFS-Quellenkonfiguration für `/mnt/daten` automatisch erstellt.
@@ -74,6 +76,18 @@ Optional (NFS-Quelle, z. B. Rohdaten-Share):
 ```bash
 sudo /opt/borg-toolkit/bin/sourcectl.sh add-nfs rawdata 10.0.0.30:/export/raw /mnt/src/rawdata
 ```
+
+Wenn du eine bestehende Quelle nachträglich änderst (z. B. `REMOTE` auf einen Unterordner), kannst du die Änderung direkt aktivieren:
+```bash
+sudo /opt/borg-toolkit/bin/sourcectl.sh update daten_nfs REMOTE=10.0.0.30:/export/raw/daten MOUNTPOINT=/mnt/daten
+sudo /opt/borg-toolkit/bin/sourcectl.sh apply daten_nfs
+```
+`apply` hängt den bisherigen Mountpoint aus (falls gemountet) und mountet die aktualisierte Source-Konfiguration neu.
+
+Hinweis zu Unterordnern bei NFS:
+- Wenn du nur einen bestimmten Unterordner sichern möchtest, mounte nach Möglichkeit direkt diesen Export-Pfad auf den lokalen Zielpfad.
+- Beispiel: `10.0.0.30:/export/raw/daten` auf `/mnt/daten` mounten, statt den gesamten Share auf `/mnt/daten` zu mounten.
+- Das Toolkit sichert dann rekursiv den konfigurierten `MOUNTPOINT` (hier also nur den gewünschten Unterordner).
 
 ### 4) Mindestens ein Repo-Ziel hinzufügen
 SSH (z. B. Hetzner Storage Box):
