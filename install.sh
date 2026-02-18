@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 apt-get update
-apt-get install -y borgbackup rclone cifs-utils nfs-common fuse3 curl ca-certificates openssh-client util-linux coreutils
+apt-get install -y borgbackup rclone cifs-utils nfs-common fuse3 curl ca-certificates openssh-client util-linux coreutils python3
 
 install -d -m 0755 /etc/borg-toolkit
 install -d -m 0700 /etc/borg-toolkit/creds
