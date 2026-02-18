@@ -12,6 +12,8 @@ Ein kleines, praxisorientiertes Bash-Toolkit für **verschlüsselte Borg-Backups
 - **Remote-Repo-Bootstrap** für einen frischen Ubuntu-Host (per SSH)
 
 > Dieses Repository kann sicher öffentlich sein. **Geheimnisse liegen ausschließlich in `/etc/borg-toolkit/env`** auf deinem Runner und werden nie committed.
+>
+> Hinweis: Bisher wurde primär **Hetzner Storage Box** getestet.
 
 ---
 
@@ -92,7 +94,17 @@ Hinweis zu Unterordnern bei NFS:
 ### 4) Mindestens ein Repo-Ziel hinzufügen
 SSH (z. B. Hetzner Storage Box):
 ```bash
-sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh hetzner "ssh://u12345@u12345.your-storagebox.de:23/./home/borg/repo"
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh --write-only hetzner "ssh://u12345@u12345.your-storagebox.de:23/./home/borg/repo"
+```
+
+BorgBase (SSH):
+```bash
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh borgbase "ssh://<repoid>@<repoid>.repo.borgbase.com:22/./repo"
+```
+
+rsync.net (SSH):
+```bash
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh rsyncnet "ssh://<user>@<user>.rsync.net:22/./borg/<repo-name>"
 ```
 
 SMB-Repo:
@@ -108,11 +120,22 @@ sudo systemctl enable --now rclone-mount@repo_s3.service
 
 ### Interaktives Repo-Setup (SSH / Hetzner / NFS)
 
+Write-Only ist für **alle** Repo-Typen möglich (`add-ssh`, `add-smb`, `add-nfs`, `add-s3` jeweils mit `--write-only`).
+
+
 Für eine geführte Einrichtung (inkl. SSH-Key-Erzeugung + Ausgabe des Public Keys):
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh-interactive
+sudo /opt/borg-toolkit/bin/repoctl.sh add-borgbase-interactive
+sudo /opt/borg-toolkit/bin/repoctl.sh add-rsyncnet-interactive
 sudo /opt/borg-toolkit/bin/repoctl.sh add-hetzner-interactive
 sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
+
+# Konfiguration prüfen
+sudo /opt/borg-toolkit/bin/repoctl.sh validate
+
+# Provider-Profil anzeigen
+sudo /opt/borg-toolkit/bin/repoctl.sh profile borgbase
 ```
 
 `add-ssh-interactive` fragt ab:
@@ -122,14 +145,31 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs-interactive
 - Remote-Host, Port, Benutzer
 - Remote-Basisverzeichnis (damit mehrere Borg-Repos/Instanzen möglich sind)
 
+`add-borgbase-interactive` fragt ab:
+- Repo-Name + BorgBase Repo-ID
+- erstellt einen dedizierten SSH-Key und zeigt den Public Key an
+- baut automatisch `ssh://<repoid>@<repoid>.repo.borgbase.com:22/./repo`
+- optional `--write-only`
+
+`add-rsyncnet-interactive` fragt ab:
+- Repo-Name + rsync.net Benutzer/Host/Port
+- erstellt einen dedizierten SSH-Key und zeigt den Public Key an
+- setzt Repo-Pfad unter Home (z. B. `borg/rsyncnet`)
+- optional `--write-only`
 
 `add-hetzner-interactive` fragt ab:
 - Name des Remote-Standorts (Repo-Name)
 - erstellt einen dedizierten SSH-Key pro Standort unter `/etc/borg-toolkit/ssh-keys/` (Default: **RSA 4096**, optional Ed25519)
-- gibt den Public Key aus, der bei Hetzner hinterlegt werden muss (`authorized_keys`)
+- gibt den Public Key aus, der bei Hetzner im **Storage Box SSH-Key/authorized_keys** hinterlegt werden muss
+- optional `--write-only`, damit das Repo sofort als append-only markiert wird (`WRITE_ONLY="1"`)
 - Hetzner-Host, SSH-Port, SSH-Benutzer
 - Hetzner-Unterverzeichnis unter `/home` (z. B. `borg/repo-a` oder `/home/borg/repo-a`)
 - startet auf Wunsch direkt `repoinit.sh` (inkl. Anzeige des **REPO KEY**-Pfads und Backup-Hinweis)
+
+Wichtig (kein Passwort-Login für Borg-Jobs):
+- Für Borg-Operationen auf SSH-Repos setzt das Toolkit `BORG_RSH` mit `BatchMode=yes`, `PasswordAuthentication=no` und `KbdInteractiveAuthentication=no`.
+- Zusätzlich nutzt `repoinit.sh` beim SSH-Setup denselben Key-Only-Ansatz, damit bei korrekt hinterlegtem Key keine Passwort-Abfrage erscheint.
+- Normale SSH-Logins auf deine Borg-VM (z. B. administrativ mit Passwort) werden dadurch **nicht** global deaktiviert.
 
 `add-nfs-interactive` fragt ab:
 - Repo-Name
@@ -173,6 +213,48 @@ Wenn du deine NAS-Daten einmal mounten möchtest (z. B. via NFS) und ein einzeln
 ### 6) Backup jetzt ausführen
 ```bash
 sudo /opt/borg-toolkit/backup.sh
+```
+
+---
+
+## Sicherheit / Verschlüsselung
+
+Ja: Die Repositories werden mit Borg-Client-seitiger Verschlüsselung (`repokey-blake2`) initialisiert.
+Das bedeutet:
+- Daten sind bereits auf deiner Seite verschlüsselt, bevor sie den Anbieter erreichen.
+- Anbieter wie Hetzner/BorgBase/rsync.net sehen ohne Key + Passphrase keinen Klartext.
+- Für Backups bei weniger vertrauenswürdigen Anbietern ist das grundsätzlich geeignet, solange Key und Passphrase sicher getrennt aufbewahrt werden.
+
+Wichtig:
+- Repo-Key liegt lokal unter `${STATE_DIR:-/var/lib/borg-toolkit}/keys/<repo>.key`.
+- Config-Exports enthalten absichtlich **keine** Repo-Keys und leeren die `BORG_PASSPHRASE`.
+
+---
+
+## Disaster Recovery Assistent
+
+Für einen geführten Notfall-Flow (Config import + Key-Check + Restore-Start):
+```bash
+sudo /opt/borg-toolkit/disaster-recovery.sh
+# optional direkt mit Config-Archiv
+sudo /opt/borg-toolkit/disaster-recovery.sh /pfad/config-export.tar.gz
+```
+
+## Restore + Config-Wiederherstellung
+
+Daten-Restore wie bisher:
+```bash
+sudo /opt/borg-toolkit/restore.sh
+```
+
+Mit direkter Config-Wiederherstellung (vor dem Restore):
+```bash
+sudo /opt/borg-toolkit/restore.sh --config-archive /pfad/config-export.tar.gz
+```
+
+Config auf USB-Stick exportieren:
+```bash
+sudo /opt/borg-toolkit/bin/configctl.sh export-usb /media/usb
 ```
 
 ---
@@ -238,6 +320,15 @@ Du kannst das während der `install.sh`-Prompts setzen oder manuell in `/etc/bor
 - `TG_BOT_TOKEN="123456:ABC..."`
 - `TG_CHAT_IDS="12345,67890,-1001122334455"`
 
+## ntfy-Benachrichtigungen
+
+Zusätzlich/alternativ zu Telegram:
+- `NTFY_TOPIC="mein-topic"`
+- `NTFY_SERVER="https://ntfy.sh"` (oder eigener Server)
+- optional `NTFY_TOKEN` und `NTFY_PRIORITY`
+
+Alle Toolkit-Meldungen werden an konfigurierte Kanäle zugestellt.
+
 Der Installer sendet eine Testnachricht, wenn beide Werte vorhanden sind.
 
 Das Toolkit sendet:
@@ -274,6 +365,40 @@ Hooks laufen auf dem Runner (gleicher Container/VM, auf dem borg läuft).
 ## Wöchentlicher `borg check`
 
 Ein wöchentlicher Timer führt `borg check` aus (konfigurierbar; kann ressourcenintensiv sein). Bei Fehlern wird benachrichtigt.
+
+---
+
+## Repo-Validierung + Provider-Profile
+
+Konfigurationen prüfen:
+```bash
+sudo /opt/borg-toolkit/bin/repoctl.sh validate
+# oder nur ein Repo
+sudo /opt/borg-toolkit/bin/repoctl.sh validate <repo-name>
+```
+
+Provider-Profil anzeigen:
+```bash
+sudo /opt/borg-toolkit/bin/repoctl.sh profile borgbase
+sudo /opt/borg-toolkit/bin/repoctl.sh profile rsyncnet
+```
+
+---
+
+## Monatlicher Restore-Smoke-Test
+
+`restore-smoke.timer` führt monatlich einen Restore-Smoketest durch.
+- ohne `SMOKE_TEST_PATH`: prüft Lesbarkeit des neuesten Archivs je Repo
+- mit `SMOKE_TEST_PATH`: Dry-Run-Extract für den angegebenen Pfad
+
+---
+
+## Kapazitätsprognose
+
+`capacity-forecast.timer` berechnet wöchentlich den Wachstumstrend pro Repo und meldet ihn.
+Optional:
+- `FORECAST_CAPACITY_BYTES` für Abschätzung „Tage bis Limit"
+- `FORECAST_WARN_DAYS` als Warnschwelle
 
 ---
 

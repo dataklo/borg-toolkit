@@ -95,8 +95,18 @@ for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
   configure_repo_access
 
   current_step="create:${repo_name}"
+  CREATE_ARGS=()
+  if repo_write_only; then
+    CREATE_ARGS+=(--append-only)
+  else
+    append_flag="$(append_only_args)"
+    if [[ -n "$append_flag" ]]; then
+      CREATE_ARGS+=("$append_flag")
+    fi
+  fi
+
   out_create="$(borg create \
-    $(append_only_args) \
+    "${CREATE_ARGS[@]}" \
     --stats --verbose \
     --compression "${COMPRESSION:-zstd,19}" \
     $( [[ "${ONE_FILE_SYSTEM:-1}" == "1" ]] && echo "--one-file-system" ) \
@@ -107,11 +117,15 @@ for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
   # Extract a few useful numbers if present
   added_line="$(echo "$out_create" | grep -E "This archive:" -A5 | tail -n 1 || true)"
 
-  current_step="prune:${repo_name}"
-  borg prune -v --list "$repo_url" "${RETENTION_ARGS[@]}" $(append_only_args)
+  if repo_write_only; then
+    REPORT+="\nRepo: ${repo_name}\nWrite-only mode aktiv: prune/compact übersprungen.\n"
+  else
+    current_step="prune:${repo_name}"
+    borg prune -v --list "$repo_url" "${RETENTION_ARGS[@]}" $(append_only_args)
 
-  current_step="compact:${repo_name}"
-  borg compact -v "$repo_url" $(append_only_args)
+    current_step="compact:${repo_name}"
+    borg compact -v "$repo_url" $(append_only_args)
+  fi
 
   current_step="stats:${repo_name}"
   repo_size="$(borg info "$repo_url" 2>/dev/null | grep -E "Repository size|Repository:" -n || true)"

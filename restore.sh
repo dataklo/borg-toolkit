@@ -7,8 +7,21 @@ source "${SCRIPT_DIR}/lib/common.sh"
 
 require_root
 
+CONFIG_ARCHIVE=""
+if [[ "${1:-}" == "--config-archive" ]]; then
+  CONFIG_ARCHIVE="${2:-}"
+  [[ -n "$CONFIG_ARCHIVE" ]] || die "Usage: restore.sh [--config-archive <config_export.tar.gz>]"
+  shift 2
+elif [[ -n "${1:-}" ]]; then
+  die "Usage: restore.sh [--config-archive <config_export.tar.gz>]"
+fi
+
 # Ensure mounts for smb/nfs/s3 repos (ssh needs nothing)
 "${SCRIPT_DIR}/bin/mountctl.sh" mount-all || true
+
+if [[ -n "$CONFIG_ARCHIVE" ]]; then
+  "${SCRIPT_DIR}/bin/configctl.sh" import "$CONFIG_ARCHIVE"
+fi
 
 shopt -s nullglob
 cfgs=("${CONFIG_DIR}/repos.d/"*.conf)
@@ -94,3 +107,10 @@ else
 fi
 
 echo "Restore done: $TARGET"
+
+if [[ -z "$CONFIG_ARCHIVE" ]]; then
+  read -r -p "Optional: Pfad zu config export (.tar.gz) für Wiederherstellung (leer = überspringen): " maybe_cfg
+  if [[ -n "$maybe_cfg" ]]; then
+    "${SCRIPT_DIR}/bin/configctl.sh" import "$maybe_cfg"
+  fi
+fi

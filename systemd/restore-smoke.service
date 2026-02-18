@@ -1,0 +1,10 @@
+[Unit]
+Description=borg-toolkit restore smoke test
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=CONFIG_DIR=/etc/borg-toolkit
+Environment=STATE_DIR=/var/lib/borg-toolkit
+ExecStart=/opt/borg-toolkit/restore-smoke.sh

@@ -35,6 +35,21 @@ if [[ -t 0 && -z "${TG_BOT_TOKEN:-}" ]]; then
   fi
 fi
 
+if [[ -t 0 && -z "${NTFY_TOPIC:-}" ]]; then
+  read -rp "ntfy Topic eintragen (leer = überspringen): " ntfy_topic || true
+  if [[ -n "${ntfy_topic:-}" ]]; then
+    sed -i "s|^NTFY_TOPIC=.*$|NTFY_TOPIC=\"${ntfy_topic}\"|" /etc/borg-toolkit/env
+    NTFY_TOPIC="$ntfy_topic"
+  fi
+fi
+
+if [[ -t 0 && -z "${NTFY_SERVER:-}" && -n "${NTFY_TOPIC:-}" ]]; then
+  read -rp "ntfy Server (Default: https://ntfy.sh): " ntfy_server || true
+  ntfy_server="${ntfy_server:-https://ntfy.sh}"
+  sed -i "s|^NTFY_SERVER=.*$|NTFY_SERVER=\"${ntfy_server}\"|" /etc/borg-toolkit/env
+  NTFY_SERVER="$ntfy_server"
+fi
+
 if [[ -t 0 && -z "${TG_CHAT_IDS:-}" && -n "${TG_BOT_TOKEN:-}" ]]; then
   read -rp "Telegram Chat IDs (kommagetrennt, leer = überspringen): " tg_chat_ids || true
   if [[ -n "${tg_chat_ids:-}" ]]; then
@@ -72,12 +87,18 @@ cp -f systemd/healthcheck.timer /etc/systemd/system/
 cp -f systemd/weekly-check.service /etc/systemd/system/
 cp -f systemd/weekly-check.timer /etc/systemd/system/
 cp -f systemd/rclone-mount@.service /etc/systemd/system/
+cp -f systemd/restore-smoke.service /etc/systemd/system/
+cp -f systemd/restore-smoke.timer /etc/systemd/system/
+cp -f systemd/capacity-forecast.service /etc/systemd/system/
+cp -f systemd/capacity-forecast.timer /etc/systemd/system/
 cp -f systemd/source-mounts.service /etc/systemd/system/
 
 systemctl daemon-reload
 systemctl enable --now backup.timer
 systemctl enable --now healthcheck.timer
 systemctl enable --now weekly-check.timer
+systemctl enable --now restore-smoke.timer
+systemctl enable --now capacity-forecast.timer
 systemctl enable --now source-mounts.service
 
 # Optional telegram test message when fully configured
@@ -91,6 +112,12 @@ if [[ -n "${TG_BOT_TOKEN:-}" && -n "${TG_CHAT_IDS:-}" ]]; then
       --data-urlencode "text=✅ borg-toolkit install: Telegram Alarmierung aktiv" \
       "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" >/dev/null || true
   done
+fi
+
+if [[ -n "${NTFY_TOPIC:-}" ]]; then
+  ntfy_server="${NTFY_SERVER:-https://ntfy.sh}"
+  ntfy_url="${ntfy_server%/}/${NTFY_TOPIC}"
+  curl -fsS -m 10 -X POST --data-binary "✅ borg-toolkit install: ntfy Alarmierung aktiv" "$ntfy_url" >/dev/null || true
 fi
 
 echo "Install complete."
