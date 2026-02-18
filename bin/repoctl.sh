@@ -202,7 +202,7 @@ TXT
     borgbase)
       cat <<TXT
 Provider-Profil: BorgBase
-- URL Schema: ssh://<repoid>@<repoid>.repo.borgbase.com:22/./repo
+- URL Schema: ssh://<repoid>@<repoid>.repo.borgbase.com/./repo
 - Empfehlung: add-borgbase-interactive [--write-only]
 TXT
       ;;
@@ -263,13 +263,11 @@ interactive_add_ssh(){
 interactive_add_borgbase(){
   require_root
   local forced_write_only="${1:-0}"
-  local name repoid port key_dir key_file repo_url
+  local name key_dir key_file repo_url
 
   echo "Interaktiver BorgBase-Assistent"
   prompt_required name "Repo-Name" "borgbase"
   valid_name "$name"
-  prompt_required repoid "BorgBase Repo-ID (z. B. abc12345)"
-  prompt_required port "SSH-Port" "22"
 
   key_dir="${CONFIG_DIR}/ssh-keys"
   key_file="${key_dir}/${name}_borgbase_ed25519"
@@ -291,7 +289,8 @@ interactive_add_borgbase(){
   echo "================================================"
   echo
 
-  repo_url="ssh://${repoid}@${repoid}.repo.borgbase.com:${port}/./repo"
+  prompt_required repo_url "BorgBase REPO_URL (z. B. ssh://odx2p851@odx2p851.repo.borgbase.com/./repo)"
+  [[ "$repo_url" == ssh://* ]] || die "Ungültige REPO_URL: muss mit ssh:// beginnen"
   save_repo_ssh "$name" "$repo_url" "$key_file"
 
   if [[ "$forced_write_only" == "1" ]] || prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then

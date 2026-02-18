@@ -35,6 +35,14 @@ if [[ -t 0 && -z "${TG_BOT_TOKEN:-}" ]]; then
   fi
 fi
 
+if [[ -t 0 && -z "${TG_CHAT_IDS:-}" && -n "${TG_BOT_TOKEN:-}" ]]; then
+  read -rp "Telegram Chat IDs (kommagetrennt, leer = überspringen): " tg_chat_ids || true
+  if [[ -n "${tg_chat_ids:-}" ]]; then
+    sed -i "s|^TG_CHAT_IDS=.*$|TG_CHAT_IDS=\"${tg_chat_ids}\"|" /etc/borg-toolkit/env
+    TG_CHAT_IDS="$tg_chat_ids"
+  fi
+fi
+
 if [[ -t 0 && -z "${NTFY_TOPIC:-}" ]]; then
   read -rp "ntfy Topic eintragen (leer = überspringen): " ntfy_topic || true
   if [[ -n "${ntfy_topic:-}" ]]; then
@@ -48,14 +56,6 @@ if [[ -t 0 && -z "${NTFY_SERVER:-}" && -n "${NTFY_TOPIC:-}" ]]; then
   ntfy_server="${ntfy_server:-https://ntfy.sh}"
   sed -i "s|^NTFY_SERVER=.*$|NTFY_SERVER=\"${ntfy_server}\"|" /etc/borg-toolkit/env
   NTFY_SERVER="$ntfy_server"
-fi
-
-if [[ -t 0 && -z "${TG_CHAT_IDS:-}" && -n "${TG_BOT_TOKEN:-}" ]]; then
-  read -rp "Telegram Chat IDs (kommagetrennt, leer = überspringen): " tg_chat_ids || true
-  if [[ -n "${tg_chat_ids:-}" ]]; then
-    sed -i "s|^TG_CHAT_IDS=.*$|TG_CHAT_IDS=\"${tg_chat_ids}\"|" /etc/borg-toolkit/env
-    TG_CHAT_IDS="$tg_chat_ids"
-  fi
 fi
 
 # Optional default NFS source mounted to /mnt/daten
