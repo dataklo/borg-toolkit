@@ -12,6 +12,7 @@ NAME="${1:-}"
 [[ -n "$NAME" ]] || die "Usage: repoinit.sh <repo_name>"
 
 CFG="${CONFIG_DIR}/repos.d/${NAME}.conf"
+reset_repo_conf
 load_conf "$CFG"
 configure_repo_access
 
