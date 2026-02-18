@@ -13,36 +13,24 @@ Usage:
   configctl.sh import <input.tar.gz>
 
 Notes:
-- Exports/imports toolkit config under ${CONFIG_DIR}
-- Repo keys from ${STATE_DIR}/keys are never exported
-- Exported env file has BORG_PASSPHRASE removed on purpose
+- Exports/imports toolkit configuration from ${CONFIG_DIR}
+- Includes recovery-critical secrets:
+  - ${CONFIG_DIR}/env (including BORG_PASSPHRASE)
+  - ${CONFIG_DIR}/ssh-keys (private/public keys)
+  - ${STATE_DIR}/keys (Borg repo keys)
+- Generated archives contain sensitive data and should be stored offline and encrypted.
 USAGE
-}
-
-sanitize_env(){
-  local src="$1" dst="$2"
-  awk '
-    BEGIN{done=0}
-    /^BORG_PASSPHRASE=/{
-      print "BORG_PASSPHRASE=\"\""
-      done=1
-      next
-    }
-    { print }
-    END{
-      if(done==0){ print "BORG_PASSPHRASE=\"\"" }
-    }
-  ' "$src" > "$dst"
 }
 
 export_config(){
   local out="$1"
+  local tmpdir
   tmpdir="$(mktemp -d)"
-  trap 'rm -rf "$tmpdir"' EXIT
+  trap "rm -rf '$tmpdir'" EXIT
 
-  mkdir -p "$tmpdir/config"
+  mkdir -p "$tmpdir/config" "$tmpdir/state"
 
-  for d in repos.d sources.d hooks creds; do
+  for d in repos.d sources.d hooks creds ssh-keys; do
     if [[ -d "${CONFIG_DIR}/${d}" ]]; then
       mkdir -p "$tmpdir/config/${d}"
       cp -a "${CONFIG_DIR}/${d}/." "$tmpdir/config/${d}/"
@@ -50,19 +38,69 @@ export_config(){
   done
 
   if [[ -f "${CONFIG_DIR}/env" ]]; then
-    sanitize_env "${CONFIG_DIR}/env" "$tmpdir/config/env"
+    cp -a "${CONFIG_DIR}/env" "$tmpdir/config/env"
   fi
 
-  cat > "$tmpdir/config/README-IMPORT.txt" <<TXT
-This archive contains borg-toolkit configuration.
-BORG_PASSPHRASE was intentionally removed.
-Repo keys are intentionally NOT included.
-After import, set BORG_PASSPHRASE in ${CONFIG_DIR}/env and run repoinit/key import steps as needed.
+  if [[ -d "${STATE_DIR}/keys" ]]; then
+    mkdir -p "$tmpdir/state/keys"
+    cp -a "${STATE_DIR}/keys/." "$tmpdir/state/keys/"
+  fi
+
+  cat > "$tmpdir/README-IMPORT.txt" <<TXT
+This archive contains a full borg-toolkit recovery export with secrets.
+Included:
+- ${CONFIG_DIR}/env (including BORG_PASSPHRASE)
+- ${CONFIG_DIR}/ssh-keys (private/public SSH keys)
+- ${STATE_DIR}/keys (Borg repository keys)
+
+Handle this file as highly sensitive material.
 TXT
 
-  tar -C "$tmpdir" -czf "$out" config
+  tar -C "$tmpdir" -czf "$out" config state README-IMPORT.txt
   chmod 600 "$out" || true
-  echo "Exported config to: $out"
+  echo "Exported full recovery config to: $out"
+}
+
+import_config(){
+  local input_file="$1"
+  local tmpdir
+  tmpdir="$(mktemp -d)"
+  trap "rm -rf '$tmpdir'" EXIT
+
+  tar -C "$tmpdir" -xzf "$input_file"
+  [[ -d "$tmpdir/config" ]] || die "Invalid archive layout (missing config/)"
+
+  install -d -m 0755 "${CONFIG_DIR}"
+  install -d -m 0700 "${CONFIG_DIR}/creds"
+  install -d -m 0700 "${CONFIG_DIR}/ssh-keys"
+  install -d -m 0755 "${CONFIG_DIR}/repos.d" "${CONFIG_DIR}/sources.d" "${CONFIG_DIR}/hooks/pre.d" "${CONFIG_DIR}/hooks/post.d"
+  install -d -m 0700 "${STATE_DIR}/keys"
+
+  for d in repos.d sources.d hooks creds ssh-keys; do
+    if [[ -d "$tmpdir/config/${d}" ]]; then
+      cp -a "$tmpdir/config/${d}/." "${CONFIG_DIR}/${d}/"
+    fi
+  done
+
+  if [[ -f "$tmpdir/config/env" ]]; then
+    cp -f "$tmpdir/config/env" "${CONFIG_DIR}/env"
+    chmod 600 "${CONFIG_DIR}/env"
+  fi
+
+  if [[ -d "$tmpdir/state/keys" ]]; then
+    cp -a "$tmpdir/state/keys/." "${STATE_DIR}/keys/"
+    chmod 700 "${STATE_DIR}/keys" || true
+    find "${STATE_DIR}/keys" -type f -exec chmod 600 {} + 2>/dev/null || true
+  fi
+
+  if [[ -d "${CONFIG_DIR}/ssh-keys" ]]; then
+    chmod 700 "${CONFIG_DIR}/ssh-keys" || true
+    find "${CONFIG_DIR}/ssh-keys" -type f -name '*.pub' -exec chmod 644 {} + 2>/dev/null || true
+    find "${CONFIG_DIR}/ssh-keys" -type f ! -name '*.pub' -exec chmod 600 {} + 2>/dev/null || true
+  fi
+
+  echo "Imported full recovery config from: $input_file"
+  echo "Included env, ssh-keys and repo keys are now restored."
 }
 
 CMD="${1:-}"; shift || true
@@ -89,30 +127,7 @@ case "$CMD" in
     require_root
     IN="${1:-}"
     [[ -n "$IN" && -f "$IN" ]] || { usage; exit 1; }
-
-    tmpdir="$(mktemp -d)"
-    trap 'rm -rf "$tmpdir"' EXIT
-
-    tar -C "$tmpdir" -xzf "$IN"
-    [[ -d "$tmpdir/config" ]] || die "Invalid archive layout (missing config/)"
-
-    install -d -m 0755 "${CONFIG_DIR}"
-    install -d -m 0700 "${CONFIG_DIR}/creds"
-    install -d -m 0755 "${CONFIG_DIR}/repos.d" "${CONFIG_DIR}/sources.d" "${CONFIG_DIR}/hooks/pre.d" "${CONFIG_DIR}/hooks/post.d"
-
-    for d in repos.d sources.d hooks creds; do
-      if [[ -d "$tmpdir/config/${d}" ]]; then
-        cp -a "$tmpdir/config/${d}/." "${CONFIG_DIR}/${d}/"
-      fi
-    done
-
-    if [[ -f "$tmpdir/config/env" ]]; then
-      cp -f "$tmpdir/config/env" "${CONFIG_DIR}/env"
-      chmod 600 "${CONFIG_DIR}/env"
-    fi
-
-    echo "Imported config from: $IN"
-    echo "IMPORTANT: set BORG_PASSPHRASE in ${CONFIG_DIR}/env and restore repo keys manually."
+    import_config "$IN"
     ;;
 
   *)
