@@ -133,6 +133,65 @@ run_repo_backup() {
   } > "$out_file"
 }
 
+select_repo_cfgs_interactive(){
+  local -n _cfgs_ref=$1
+  local choice selected cfg idx input num
+  local available=()
+  local picked=()
+
+  for cfg in "${_cfgs_ref[@]}"; do
+    available+=("$cfg")
+  done
+
+  [[ ${#available[@]} -gt 0 ]] || die "No repos configured in ${CONFIG_DIR}/repos.d"
+
+  if [[ ! -t 0 ]]; then
+    return 0
+  fi
+
+  echo ""
+  if read -r -p "Alle Backups anstoßen? [Y/n]: " choice; then
+    case "${choice,,}" in
+      ""|y|yes)
+        return 0
+        ;;
+    esac
+  fi
+
+  echo "Verfügbare Repos:"
+  idx=1
+  for cfg in "${available[@]}"; do
+    echo "  [${idx}] $(basename "$cfg" .conf)"
+    idx=$((idx+1))
+  done
+
+  while true; do
+    read -r -p "Welche Repos sichern? (Nummern kommasepariert, z. B. 1,3): " input
+    [[ -n "${input:-}" ]] || { echo "Bitte mindestens ein Repo auswählen."; continue; }
+    input="${input// /}"
+    IFS=',' read -r -a selected <<< "$input"
+    picked=()
+
+    for num in "${selected[@]}"; do
+      [[ "$num" =~ ^[0-9]+$ ]] || { picked=(); break; }
+      (( num >= 1 && num <= ${#available[@]} )) || { picked=(); break; }
+      cfg="${available[$((num-1))]}"
+      [[ " ${picked[*]} " == *" $cfg "* ]] || picked+=("$cfg")
+    done
+
+    if (( ${#picked[@]} > 0 )); then
+      _cfgs_ref=("${picked[@]}")
+      echo "Ausgewählte Repos:"
+      for cfg in "${_cfgs_ref[@]}"; do
+        echo "  - $(basename "$cfg" .conf)"
+      done
+      return 0
+    fi
+
+    echo "Ungültige Auswahl. Bitte Zahlen aus der Liste angeben (z. B. 1,2)."
+  done
+}
+
 parallel_jobs="${REPO_PARALLEL_JOBS:-1}"
 if ! [[ "$parallel_jobs" =~ ^[1-9][0-9]*$ ]]; then
   die "REPO_PARALLEL_JOBS must be a positive integer"
@@ -141,6 +200,7 @@ fi
 shopt -s nullglob
 repo_cfgs=("${CONFIG_DIR}/repos.d/"*.conf)
 (( ${#repo_cfgs[@]} > 0 )) || die "No repos configured in ${CONFIG_DIR}/repos.d"
+select_repo_cfgs_interactive repo_cfgs
 
 report_dir="${STATE_DIR}/run-reports/${ARCHIVE}"
 mkdir -p "$report_dir"

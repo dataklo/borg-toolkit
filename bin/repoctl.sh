@@ -299,6 +299,13 @@ interactive_add_borgbase(){
 
   echo "BorgBase repo configured as: $repo_url"
   echo "Stored SSH key path: $key_file"
+
+  if ! prompt_yes_no "Soll jetzt die Initialisierung (borg init + Key-Export) gestartet werden?" "y"; then
+    echo "Übersprungen. Später manuell ausführen: /opt/borg-toolkit/bin/repoinit.sh ${name}"
+    return 0
+  fi
+
+  /opt/borg-toolkit/bin/repoinit.sh "$name"
 }
 
 interactive_add_rsyncnet(){
@@ -438,17 +445,13 @@ interactive_add_hetzner(){
     return 0
   fi
 
-  local init_try=1
   while true; do
     if /opt/borg-toolkit/bin/repoinit.sh "$name"; then
       break
     fi
-    if [[ "$init_try" -eq 1 ]]; then
-      echo "Initiale Einrichtung fehlgeschlagen."
-      if prompt_yes_no "Soll die Initialisierung erneut versucht werden?" "y"; then
-        init_try=2
-        continue
-      fi
+    echo "Initiale Einrichtung fehlgeschlagen."
+    if prompt_yes_no "Soll die Initialisierung erneut versucht werden?" "n"; then
+      continue
     fi
     echo "Initialisierung abgebrochen oder weiterhin fehlgeschlagen."
     return 1

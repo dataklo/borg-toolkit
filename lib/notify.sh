@@ -16,9 +16,42 @@ telegram_send_raw() {
   done
 }
 
+ntfy_level_weight() {
+  case "${1,,}" in
+    error) echo 0 ;;
+    warn|warning) echo 1 ;;
+    info) echo 2 ;;
+    success|ok) echo 3 ;;
+    *) echo 2 ;;
+  esac
+}
+
+ntfy_detect_level() {
+  local msg="$1"
+  case "$msg" in
+    "❌"*) echo "error" ;;
+    "⚠️"*) echo "warn" ;;
+    "✅"*) echo "success" ;;
+    *) echo "info" ;;
+  esac
+}
+
+ntfy_should_send() {
+  local msg="$1"
+  local msg_level min_level msg_w min_w
+  msg_level="$(ntfy_detect_level "$msg")"
+  min_level="${NTFY_MIN_LEVEL:-info}"
+  msg_w="$(ntfy_level_weight "$msg_level")"
+  min_w="$(ntfy_level_weight "$min_level")"
+
+  [[ "$msg_w" -le "$min_w" ]]
+}
+
 ntfy_send_raw() {
   local msg="$1"
   [[ -z "${NTFY_TOPIC:-}" ]] && return 0
+  ntfy_should_send "$msg" || return 0
+
   local ntfy_server="${NTFY_SERVER:-https://ntfy.sh}"
   local ntfy_url="${ntfy_server%/}/${NTFY_TOPIC}"
 

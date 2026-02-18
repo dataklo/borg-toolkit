@@ -13,7 +13,9 @@ Ein kleines, praxisorientiertes Bash-Toolkit für **verschlüsselte Borg-Backups
 
 > Dieses Repository kann sicher öffentlich sein. **Geheimnisse liegen ausschließlich in `/etc/borg-toolkit/env`** auf deinem Runner und werden nie committed.
 >
-> Hinweis: Bisher wurde primär **Hetzner Storage Box** getestet.
+> Hinweis: Bisher wurden **BorgBase**, **Hetzner Storage Box** und **NFS** vor allem beim **Anlegen/Initialisieren von Repos** getestet (noch nicht vollumfänglich).
+>
+> **Noch nicht vollumfänglich getestet:** kompletter Restore-Flow inkl. Config-Export und anschließendem Import auf einem neuen System.
 
 ---
 
@@ -47,16 +49,39 @@ Installation über: `sudo ./install.sh` (installiert auch nfs-common). Der Insta
 
 ## Schnellstart
 
-### 1) Klonen + Installation auf dem Backup-Runner
+### 1) System vorbereiten + als root arbeiten (empfohlen)
+Für die Einrichtung ist ein Root-Login am einfachsten:
 ```bash
-sudo mkdir -p /opt
+sudo -i
+```
+
+Dann System aktualisieren und Git installieren:
+```bash
+apt update && apt dist-upgrade -y && apt install git -y
+```
+
+Repository klonen und Installer starten:
+```bash
+mkdir -p /opt
 cd /opt
-sudo git clone https://github.com/dataklo/borg-toolkit.git
+git clone https://github.com/dataklo/borg-toolkit.git
 cd /opt/borg-toolkit
 bash ./install.sh
 ```
 
-### 2) Installer-Prompts ausfüllen (Telegram + optional NFS `/mnt/daten`)
+### 2) Telegram Bot + Chat-ID ermitteln (Schritt für Schritt)
+1. Öffne Telegram und suche nach **@BotFather**.
+2. Sende `/newbot` und folge den Anweisungen (Name + Username).
+3. BotFather gibt dir den **Bot Token** (Format ähnlich `123456:ABC...`).
+4. Schreibe deinem neuen Bot mindestens eine Nachricht (z. B. „test“), damit ein Update erzeugt wird.
+5. Ermittle die Chat-ID über:
+   ```bash
+   curl -s "https://api.telegram.org/<botTOKEN>/getUpdates"
+   ```
+6. Suche im JSON nach `"chat":{"id":...}` und trage diese ID in `TG_CHAT_IDS` ein.
+   - Bei Gruppen ist die ID oft negativ (z. B. `-100...`).
+
+### 3) Installer-Prompts ausfüllen (Telegram + optional NFS `/mnt/daten`)
 Während `install.sh` kannst du direkt eingeben:
 - Telegram Bot Token + Chat-IDs (für Fehlerbenachrichtigungen)
 - einen optionalen NFS-Export für `/mnt/daten`
@@ -65,7 +90,7 @@ Der Installer schreibt diese Werte in `/etc/borg-toolkit/env` und erstellt `/etc
 
 Zusätzlich aktiviert der Installer `source-mounts.service`, damit NFS/SMB-Quellen beim Boot (nach Netzwerkverfügbarkeit) wieder eingehängt werden.
 
-### 3) Mindestens eine Quelle hinzufügen (Daten, die gesichert werden)
+### 4) Mindestens eine Quelle hinzufügen (Daten, die gesichert werden)
 
 `SOURCE_PATHS` ist absichtlich standardmäßig leer, damit Backups sofort fehlschlagen, bis eine echte Quelle konfiguriert ist. Wenn du im Installer `DATA_NFS_REMOTE` angegeben hast, wird die NFS-Quellenkonfiguration für `/mnt/daten` automatisch erstellt.
 
@@ -91,7 +116,7 @@ Hinweis zu Unterordnern bei NFS:
 - Beispiel: `10.0.0.30:/export/raw/daten` auf `/mnt/daten` mounten, statt den gesamten Share auf `/mnt/daten` zu mounten.
 - Das Toolkit sichert dann rekursiv den konfigurierten `MOUNTPOINT` (hier also nur den gewünschten Unterordner).
 
-### 4) Mindestens ein Repo-Ziel hinzufügen
+### 5) Mindestens ein Repo-Ziel hinzufügen
 SSH (z. B. Hetzner Storage Box):
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh --write-only hetzner "ssh://u12345@u12345.your-storagebox.de:23/./home/borg/repo"
@@ -178,7 +203,7 @@ Wichtig (kein Passwort-Login für Borg-Jobs):
 - Unterverzeichnis für diese Borg-Instanz
 - Mount-Optionen
 
-### 5) Repo(s) initialisieren (einmalig)
+### 6) Repo(s) initialisieren (einmalig)
 ```bash
 sudo /opt/borg-toolkit/bin/repoinit.sh hetzner
 sudo /opt/borg-toolkit/bin/repoinit.sh repo_smb
@@ -210,10 +235,33 @@ Hinweise:
 Wenn du deine NAS-Daten einmal mounten möchtest (z. B. via NFS) und ein einzelnes Verzeichnis sichern willst, setze in `/etc/borg-toolkit/env`:
 - `SOURCE_PATHS="/mnt/src/nfs1"`
 
-### 6) Backup jetzt ausführen
+### 7) Backup jetzt ausführen
 ```bash
 sudo /opt/borg-toolkit/backup.sh
 ```
+
+Wenn du den Befehl interaktiv startest, fragt das Toolkit:
+- ob **alle Repos** gesichert werden sollen
+- oder ob du aus einer Liste einzelner Repos auswählen willst (z. B. `1,3`)
+
+Nicht-interaktive Läufe (z. B. systemd-Timer) sichern weiterhin automatisch alle konfigurierten Repos.
+
+### 8) Updates einspielen
+```bash
+cd /opt/borg-toolkit
+sudo ./update.sh
+```
+
+Optional auf einen bestimmten Branch aktualisieren:
+```bash
+cd /opt/borg-toolkit
+sudo ./update.sh main
+```
+
+`update.sh` führt ein `git pull --rebase` aus, installiert die systemd-Units neu, lädt systemd neu und startet die relevanten Timer neu.
+
+Wenn `git pull --rebase` fehlschlägt, fragt der Updater interaktiv:
+`Update erneut versuchen? [y/N]:`
 
 ---
 
@@ -227,7 +275,7 @@ Das bedeutet:
 
 Wichtig:
 - Repo-Key liegt lokal unter `${STATE_DIR:-/var/lib/borg-toolkit}/keys/<repo>.key`.
-- Config-Exports enthalten absichtlich **keine** Repo-Keys und leeren die `BORG_PASSPHRASE`.
+- Config-Exports enthalten optional den vollständigen Recovery-Stand inkl. `BORG_PASSPHRASE`, SSH-Keys und Repo-Keys (siehe `configctl.sh export`).
 
 ---
 
@@ -327,8 +375,15 @@ Zusätzlich/alternativ zu Telegram:
 - `NTFY_TOPIC="mein-topic"`
 - `NTFY_SERVER="https://ntfy.sh"` (oder eigener Server)
 - optional `NTFY_TOKEN` und `NTFY_PRIORITY`
+- `NTFY_MIN_LEVEL="info"` für Filterung nach Level
 
-Alle Toolkit-Meldungen werden an konfigurierte Kanäle zugestellt.
+Level-Filter für ntfy (`NTFY_MIN_LEVEL`):
+- `error` → nur ❌
+- `warn` → ❌ + ⚠️
+- `info` → ❌ + ⚠️ + ℹ️ (Standard)
+- `success` → alle inkl. ✅
+
+Hinweis: Das Toolkit leitet die Telegram/ntfy-Nachrichten über die bestehenden Emoji-Präfixe auf diese Level ab.
 
 Der Installer sendet eine Testnachricht, wenn beide Werte vorhanden sind.
 
@@ -416,26 +471,9 @@ Der Assistent kann nach Bestätigung optional Repository-Daten/Ordner löschen:
 - NFS/SMB: optionale Löschung des Repo-Unterordners und Bereinigung des lokalen Mountpoints
 - S3: optionale Löschung des lokalen rclone-Mountpoints
 
-## Wiederherstellung
-
-Interaktive Wiederherstellung:
-```bash
-sudo /opt/borg-toolkit/restore.sh
-```
-
-Du kannst auswählen:
-- Endpunkt (SSH/SMB/NFS/S3)
-- Repo auf diesem Endpunkt
-- Archiv
-- Zielverzeichnis
-- optionalen Unterpfad, um nur einen Teil des Archivs wiederherzustellen
-
----
-
-
 ## Konfigurations-Export/Import (für VM-Neuaufbau)
 
-Aktuelle Toolkit-Konfiguration exportieren (ohne Repo-Keys und ohne Passphrase):
+Aktuelle Toolkit-Konfiguration als **vollständiges Recovery-Backup** exportieren (inkl. Passphrase, SSH-Keys und Repo-Keys):
 ```bash
 sudo /opt/borg-toolkit/bin/configctl.sh export /root/borg-config.tar.gz
 ```
@@ -445,9 +483,9 @@ Import auf einer frischen VM:
 sudo /opt/borg-toolkit/bin/configctl.sh import /root/borg-config.tar.gz
 ```
 
-Nach dem Import `BORG_PASSPHRASE` in `/etc/borg-toolkit/env` erneut setzen.
+Nach dem Import sind `BORG_PASSPHRASE`, SSH-Keys (`/etc/borg-toolkit/ssh-keys`) und Repo-Keys (`/var/lib/borg-toolkit/keys`) wieder vorhanden, sofern sie im Export enthalten waren.
 
-Repo-Keys sind absichtlich nicht in diesem Export enthalten. Während `repoinit.sh` wird der Key-Pfad mit einer deutlichen Warnung ausgegeben, damit du ihn sicher offline speichern kannst.
+Wichtig: Diese Exportdatei enthält hochsensible Geheimnisse. Speichere sie offline und zusätzlich verschlüsselt (z. B. in einem verschlüsselten Tresor oder auf verschlüsseltem Datenträger).
 
 ## Remote-Repo-Bootstrap (frischer Ubuntu-Host)
 
