@@ -87,51 +87,90 @@ start_ts=$(date +%s)
 
 REPORT="Borg report ${HOST}\nArchive: ${ARCHIVE}\n"
 
-shopt -s nullglob
-for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
+run_repo_backup() {
+  local cfg="$1"
+  local out_file="$2"
   load_conf "$cfg"
+
+  local repo_name repo_url append_flag latest write_only
   repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
   repo_url="${REPO_URL:?Missing REPO_URL in $cfg}"
   configure_repo_access
 
-  current_step="create:${repo_name}"
-  CREATE_ARGS=()
+  local create_args=()
   if repo_write_only; then
-    CREATE_ARGS+=(--append-only)
+    create_args+=(--append-only)
   else
     append_flag="$(append_only_args)"
     if [[ -n "$append_flag" ]]; then
-      CREATE_ARGS+=("$append_flag")
+      create_args+=("$append_flag")
     fi
   fi
 
-  out_create="$(borg create \
-    "${CREATE_ARGS[@]}" \
+  borg create \
+    "${create_args[@]}" \
     --stats --verbose \
     --compression "${COMPRESSION:-zstd,19}" \
     $( [[ "${ONE_FILE_SYSTEM:-1}" == "1" ]] && echo "--one-file-system" ) \
     "${EXCLUDES[@]}" \
     "${repo_url}::${ARCHIVE}" \
-    "${SRC[@]}" 2>&1)"
-
-  # Extract a few useful numbers if present
-  added_line="$(echo "$out_create" | grep -E "This archive:" -A5 | tail -n 1 || true)"
+    "${SRC[@]}" >/dev/null
 
   if repo_write_only; then
-    REPORT+="\nRepo: ${repo_name}\nWrite-only mode aktiv: prune/compact übersprungen.\n"
+    write_only="1"
   else
-    current_step="prune:${repo_name}"
+    write_only="0"
     borg prune -v --list "$repo_url" "${RETENTION_ARGS[@]}" $(append_only_args)
-
-    current_step="compact:${repo_name}"
     borg compact -v "$repo_url" $(append_only_args)
   fi
 
-  current_step="stats:${repo_name}"
-  repo_size="$(borg info "$repo_url" 2>/dev/null | grep -E "Repository size|Repository:" -n || true)"
-
   latest="$(borg list "$repo_url" 2>/dev/null | tail -n 1 || true)"
 
+  {
+    printf 'repo_name=%q\n' "$repo_name"
+    printf 'write_only=%q\n' "$write_only"
+    printf 'latest=%q\n' "$latest"
+  } > "$out_file"
+}
+
+parallel_jobs="${REPO_PARALLEL_JOBS:-1}"
+if ! [[ "$parallel_jobs" =~ ^[1-9][0-9]*$ ]]; then
+  die "REPO_PARALLEL_JOBS must be a positive integer"
+fi
+
+shopt -s nullglob
+repo_cfgs=("${CONFIG_DIR}/repos.d/"*.conf)
+(( ${#repo_cfgs[@]} > 0 )) || die "No repos configured in ${CONFIG_DIR}/repos.d"
+
+report_dir="${STATE_DIR}/run-reports/${ARCHIVE}"
+mkdir -p "$report_dir"
+
+report_files=()
+active=0
+for cfg in "${repo_cfgs[@]}"; do
+  repo_key="$(basename "$cfg" .conf)"
+  report_file="${report_dir}/${repo_key}.out"
+  run_repo_backup "$cfg" "$report_file" &
+  report_files+=("$report_file")
+  ((active += 1))
+
+  if (( active >= parallel_jobs )); then
+    wait -n || die "One or more parallel repo jobs failed"
+    ((active -= 1))
+  fi
+done
+
+while (( active > 0 )); do
+  wait -n || die "One or more parallel repo jobs failed"
+  ((active -= 1))
+done
+
+for report_file in "${report_files[@]}"; do
+  # shellcheck disable=SC1090
+  source "$report_file"
+  if [[ "$write_only" == "1" ]]; then
+    REPORT+="\nRepo: ${repo_name}\nWrite-only mode aktiv: prune/compact übersprungen.\n"
+  fi
   REPORT+="\nRepo: ${repo_name}\nLatest: ${latest}\n"
 done
 

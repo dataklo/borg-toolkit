@@ -99,7 +99,7 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh --write-only hetzner "ssh://u12345
 
 BorgBase (SSH):
 ```bash
-sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh borgbase "ssh://<repoid>@<repoid>.repo.borgbase.com:22/./repo"
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh borgbase "ssh://<repoid>@<repoid>.repo.borgbase.com/./repo"
 ```
 
 rsync.net (SSH):
@@ -146,9 +146,9 @@ sudo /opt/borg-toolkit/bin/repoctl.sh profile borgbase
 - Remote-Basisverzeichnis (damit mehrere Borg-Repos/Instanzen möglich sind)
 
 `add-borgbase-interactive` fragt ab:
-- Repo-Name + BorgBase Repo-ID
+- Repo-Name
 - erstellt einen dedizierten SSH-Key und zeigt den Public Key an
-- baut automatisch `ssh://<repoid>@<repoid>.repo.borgbase.com:22/./repo`
+- REPO_URL-Eingabe direkt im BorgBase-Format (z. B. `ssh://odx2p851@odx2p851.repo.borgbase.com/./repo`)
 - optional `--write-only`
 
 `add-rsyncnet-interactive` fragt ab:
@@ -304,7 +304,8 @@ Aktueller Stand im Toolkit: In `backup.sh` wird Borg mit `--compression "${COMPR
 aufgerufen. Es gibt derzeit **keine eigene Toolkit-Option**, um eine feste Anzahl Kerne zu erzwingen.
 
 Das heißt in der Praxis:
-- Das Toolkit selbst verteilt den Job nicht aktiv über mehrere Prozesse/Kerne.
+- Ein einzelner Borg-Create-Lauf wird nicht intern auf feste Kernanzahl gesteuert.
+- Mehrere Repositories können optional parallel abgearbeitet werden, wenn `REPO_PARALLEL_JOBS` in `/etc/borg-toolkit/env` > `1` gesetzt ist.
 - Wie viele Kerne effektiv genutzt werden, hängt vom verwendeten Borg-/zstd-Stack und vom Datenprofil ab.
 - Bei hoher Komprimierung steigt die CPU-Last deutlich; nicht jede Umgebung skaliert dabei auf alle vCPUs.
 
