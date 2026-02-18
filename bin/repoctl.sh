@@ -70,6 +70,50 @@ prompt_yes_no(){
   done
 }
 
+prompt_optional(){
+  local var_name="$1" prompt="$2" default_val="${3:-}" input=""
+  if [[ -n "$default_val" ]]; then
+    read -r -p "$prompt [$default_val]: " input
+    input="${input:-$default_val}"
+  else
+    read -r -p "$prompt: " input
+  fi
+  printf -v "$var_name" '%s' "$input"
+}
+
+set_repo_capacity_gb(){
+  local cfg="$1" raw_capacity_gb="${2:-}" capacity_gb capacity_bytes
+  require_cmd python3
+  capacity_gb="${raw_capacity_gb// /}"
+  [[ -n "$capacity_gb" ]] || return 0
+  [[ "$capacity_gb" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Ungültiger Wert für maximale Repo-Größe: ${raw_capacity_gb} (erwartet GB, z.B. 500 oder 500.5)"
+
+  capacity_bytes="$(python3 - "$capacity_gb" <<'PY_BYTES'
+import sys
+v=float(sys.argv[1])
+if v <= 0:
+    raise SystemExit(1)
+print(int(v*(1024**3)))
+PY_BYTES
+)" || die "Ungültiger Wert für maximale Repo-Größe: ${raw_capacity_gb}"
+
+  local tmp
+  tmp="$(mktemp)"
+  cp "$cfg" "$tmp"
+  if grep -qE '^REPO_CAPACITY_BYTES=' "$tmp"; then
+    sed -i "s|^REPO_CAPACITY_BYTES=.*|REPO_CAPACITY_BYTES=\"${capacity_bytes}\"|g" "$tmp"
+  else
+    echo "REPO_CAPACITY_BYTES=\"${capacity_bytes}\"" >>"$tmp"
+  fi
+  if grep -qE '^REPO_CAPACITY_GB=' "$tmp"; then
+    sed -i "s|^REPO_CAPACITY_GB=.*|REPO_CAPACITY_GB=\"${capacity_gb}\"|g" "$tmp"
+  else
+    echo "REPO_CAPACITY_GB=\"${capacity_gb}\"" >>"$tmp"
+  fi
+  mv "$tmp" "$cfg"
+}
+
+
 setup_repo_write_only(){
   local cfg="$1"
   local tmp
@@ -221,7 +265,7 @@ TXT
 
 interactive_add_ssh(){
   require_root
-  local name host port user base_dir key_dir key_file repo_url
+  local name host port user base_dir key_dir key_file repo_url capacity_gb
   prompt_required name "Repo-Name"
   valid_name "$name"
 
@@ -253,6 +297,8 @@ interactive_add_ssh(){
   base_dir="/${base_dir#/}"
   repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
   save_repo_ssh "$name" "$repo_url" "$key_file"
+  prompt_optional capacity_gb "Maximale Repo-Größe in GB (optional, z.B. 500)"
+  set_repo_capacity_gb "${REPOS_DIR}/${name}.conf" "$capacity_gb"
   if prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
     setup_repo_write_only "${REPOS_DIR}/${name}.conf"
   fi
@@ -263,7 +309,7 @@ interactive_add_ssh(){
 interactive_add_borgbase(){
   require_root
   local forced_write_only="${1:-0}"
-  local name key_dir key_file repo_url
+  local name key_dir key_file repo_url capacity_gb
 
   echo "Interaktiver BorgBase-Assistent"
   prompt_required name "Repo-Name" "borgbase"
@@ -292,6 +338,8 @@ interactive_add_borgbase(){
   prompt_required repo_url "BorgBase REPO_URL (z. B. ssh://odx2p851@odx2p851.repo.borgbase.com/./repo)"
   [[ "$repo_url" == ssh://* ]] || die "Ungültige REPO_URL: muss mit ssh:// beginnen"
   save_repo_ssh "$name" "$repo_url" "$key_file"
+  prompt_optional capacity_gb "Maximale Repo-Größe in GB (optional, z.B. 500)"
+  set_repo_capacity_gb "${REPOS_DIR}/${name}.conf" "$capacity_gb"
 
   if [[ "$forced_write_only" == "1" ]] || prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
     setup_repo_write_only "${REPOS_DIR}/${name}.conf"
@@ -311,7 +359,7 @@ interactive_add_borgbase(){
 interactive_add_rsyncnet(){
   require_root
   local forced_write_only="${1:-0}"
-  local name user host port base_dir key_dir key_file repo_url
+  local name user host port base_dir key_dir key_file repo_url capacity_gb
 
   echo "Interaktiver rsync.net-Assistent"
   prompt_required name "Repo-Name" "rsyncnet"
@@ -344,6 +392,8 @@ interactive_add_rsyncnet(){
   base_dir="/${base_dir#/}"
   repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
   save_repo_ssh "$name" "$repo_url" "$key_file"
+  prompt_optional capacity_gb "Maximale Repo-Größe in GB (optional, z.B. 500)"
+  set_repo_capacity_gb "${REPOS_DIR}/${name}.conf" "$capacity_gb"
 
   if [[ "$forced_write_only" == "1" ]] || prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
     setup_repo_write_only "${REPOS_DIR}/${name}.conf"
@@ -356,7 +406,7 @@ interactive_add_rsyncnet(){
 interactive_add_hetzner(){
   require_root
   local forced_write_only="${1:-0}"
-  local name host port user base_dir key_dir key_file repo_url key_type key_bits key_label write_only
+  local name host port user base_dir key_dir key_file repo_url key_type key_bits key_label write_only capacity_gb
 
   echo "Interaktiver Hetzner-Standort-Assistent"
   echo ""
@@ -423,6 +473,8 @@ interactive_add_hetzner(){
   fi
   repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
   save_repo_ssh "$name" "$repo_url" "$key_file"
+  prompt_optional capacity_gb "Maximale Repo-Größe in GB (optional, z.B. 500)"
+  set_repo_capacity_gb "${REPOS_DIR}/${name}.conf" "$capacity_gb"
   echo "Remote Hetzner-Standort konfiguriert: $repo_url"
   echo "SSH-Key für diesen Standort: $key_file"
 
@@ -460,7 +512,7 @@ interactive_add_hetzner(){
 
 interactive_add_nfs(){
   require_root
-  local name remote mountpoint subdir opts
+  local name remote mountpoint subdir opts capacity_gb
   prompt_required name "Repo-Name"
   valid_name "$name"
   prompt_required remote "NFS Remote (host:/export/path)"
@@ -468,6 +520,8 @@ interactive_add_nfs(){
   prompt_required subdir "Unterordner für diese Borg-Instanz" "borg-repo"
   prompt_required opts "NFS Optionen" "${NFS_DEFAULT_OPTS:-defaults}"
   save_repo_nfs "$name" "$remote" "$mountpoint" "$subdir" "$opts"
+  prompt_optional capacity_gb "Maximale Repo-Größe in GB (optional, z.B. 500)"
+  set_repo_capacity_gb "${REPOS_DIR}/${name}.conf" "$capacity_gb"
   if prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
     setup_repo_write_only "${REPOS_DIR}/${name}.conf"
   fi

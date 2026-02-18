@@ -15,6 +15,10 @@ fi
 die(){ echo "ERROR: $*" >&2; exit 1; }
 require_root(){ [[ "$(id -u)" -eq 0 ]] || die "Must run as root (mounts)."; }
 
+require_cmd(){
+  command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"
+}
+
 valid_name(){
   [[ "$1" =~ ^[a-zA-Z0-9._-]+$ ]] || die "Invalid name: $1"
 }

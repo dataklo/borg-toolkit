@@ -146,6 +146,7 @@ sudo systemctl enable --now rclone-mount@repo_s3.service
 ### Interaktives Repo-Setup (SSH / Hetzner / NFS)
 
 Write-Only ist für **alle** Repo-Typen möglich (`add-ssh`, `add-smb`, `add-nfs`, `add-s3` jeweils mit `--write-only`).
+Die interaktiven Assistenten fragen zusätzlich optional eine **maximale Repo-Größe in GB** ab und speichern sie als `REPO_CAPACITY_GB` (sowie intern als `REPO_CAPACITY_BYTES`) pro Repo.
 
 
 Für eine geführte Einrichtung (inkl. SSH-Key-Erzeugung + Ausgabe des Public Keys):
@@ -204,11 +205,20 @@ Wichtig (kein Passwort-Login für Borg-Jobs):
 - Mount-Optionen
 
 ### 6) Repo(s) initialisieren (einmalig)
+Verwende hier **deine tatsächlich angelegten Repo-Namen** (aus `repoctl.sh add-*`).
+Die alten Beispielnamen `hetzner` / `repo_smb` / `repo_s3` sind **nicht verpflichtend**.
+
 ```bash
-sudo /opt/borg-toolkit/bin/repoinit.sh hetzner
-sudo /opt/borg-toolkit/bin/repoinit.sh repo_smb
-sudo /opt/borg-toolkit/bin/repoinit.sh repo_s3
+# ein bestimmtes Repo initialisieren
+sudo /opt/borg-toolkit/bin/repoinit.sh <repo_name>
+
+# alternativ: ohne Namen starten und aus noch nicht initialisierten Repos auswählen
+sudo /opt/borg-toolkit/bin/repoinit.sh
 ```
+
+Hinweis für NFS/SMB:
+- `repoinit.sh` mountet das Repo und führt dann `mkdir -p <mountpoint>/<subdir>` aus.
+- Das Unterverzeichnis wird also beim Initialisieren automatisch angelegt (sofern das Mount erfolgreich und beschreibbar ist).
 
 ### Typisches Setup: zwei Endpunkte (SSH + NFS) mit dedizierten Unterordnern
 Wenn du genau zwei Ziele möchtest (einen SSH-Endpunkt und einen NFS-Endpunkt), konfiguriere beide Repos und initialisiere sie einmal:
@@ -453,8 +463,14 @@ sudo /opt/borg-toolkit/bin/repoctl.sh profile rsyncnet
 
 `capacity-forecast.timer` berechnet wöchentlich den Wachstumstrend pro Repo und meldet ihn.
 Optional:
-- `FORECAST_CAPACITY_BYTES` für Abschätzung „Tage bis Limit"
+- `FORECAST_CAPACITY_BYTES` für Abschätzung „Tage bis Limit" (globaler Fallback)
+- `REPO_CAPACITY_GB` (oder `REPO_CAPACITY_BYTES`) pro Repo (überschreibt den globalen Wert)
 - `FORECAST_WARN_DAYS` als Warnschwelle
+- `FORECAST_WARN_PERCENT` für Auslastungswarnung (Standard 90)
+
+Verhalten bei 90%-Warnung:
+- Sobald ein Repo erstmals die konfigurierte Prozent-Schwelle erreicht/überschreitet, wird eine Warnung gemeldet.
+- Die Warnung wird pro Repo nur einmal gesendet (kein Spam bei jedem Lauf).
 
 ---
 
@@ -497,6 +513,8 @@ sudo /opt/borg-toolkit/bin/bootstrap-remote-repo.sh \
 ```
 
 Danach das Repo als SSH-Ziel hinzufügen und `repoinit.sh` ausführen.
+
+Ja: Damit kannst du dir einen eigenen Borg-Repo-Server auf einem frischen Ubuntu-Host aufbauen (Benutzer, Verzeichnis und SSH-Zugriff werden vorbereitet).
 
 ---
 
