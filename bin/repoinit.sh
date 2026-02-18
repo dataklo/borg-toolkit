@@ -58,10 +58,12 @@ if [[ "${TYPE}" == "ssh" ]]; then
       local_remote_parent="$(dirname "${SSH_REPO_PATH_PARSED}")"
     fi
 
-    ssh -p "${SSH_PORT_PARSED}" \
-      -o StrictHostKeyChecking=accept-new \
-      "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" \
-      "mkdir -p '${local_remote_parent}'"
+    SSH_CMD=(ssh -p "${SSH_PORT_PARSED}" -o StrictHostKeyChecking=accept-new)
+    if [[ -n "${SSH_KEY_PATH:-}" ]]; then
+      SSH_CMD+=( -i "${SSH_KEY_PATH}" -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no )
+    fi
+    SSH_CMD+=( "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" "mkdir -p '${local_remote_parent}'" )
+    "${SSH_CMD[@]}"
   fi
 elif [[ "${TYPE}" == "smb" || "${TYPE}" == "nfs" ]]; then
   echo "==> ensure local repo dir: ${REPO_URL}"
@@ -72,7 +74,11 @@ mkdir -p "${STATE_DIR}/keys"
 chmod 700 "${STATE_DIR}/keys"
 
 echo "==> borg init: ${REPO_URL}"
-borg init --encryption=repokey-blake2 "${REPO_URL}"
+init_args=(--encryption=repokey-blake2)
+if repo_write_only; then
+  init_args+=(--append-only)
+fi
+borg init "${init_args[@]}" "${REPO_URL}"
 
 echo "==> borg key export -> ${STATE_DIR}/keys/${NAME}.key"
 borg key export "${REPO_URL}" "${STATE_DIR}/keys/${NAME}.key"

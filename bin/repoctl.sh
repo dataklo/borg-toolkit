@@ -13,14 +13,18 @@ usage(){
   cat <<EOF
 Usage:
   repoctl.sh list
-  repoctl.sh add-ssh <name> <repo_url>
+  repoctl.sh add-ssh [--write-only] <name> <repo_url>
   repoctl.sh add-ssh-interactive
-  repoctl.sh add-hetzner-interactive
-  repoctl.sh add-smb <name> <//host/share> <mountpoint> <subdir> [opts] [credfile]
-  repoctl.sh add-nfs <name> <host:/export/path> <mountpoint> <subdir> [opts]
+  repoctl.sh add-borgbase-interactive [--write-only]
+  repoctl.sh add-rsyncnet-interactive [--write-only]
+  repoctl.sh add-hetzner-interactive [--write-only]
+  repoctl.sh add-smb [--write-only] <name> <//host/share> <mountpoint> <subdir> [opts] [credfile]
+  repoctl.sh add-nfs [--write-only] <name> <host:/export/path> <mountpoint> <subdir> [opts]
   repoctl.sh add-nfs-interactive
-  repoctl.sh add-s3  <name> <rclone_remote> <mountpoint> [rclone_opts]
+  repoctl.sh add-s3 [--write-only] <name> <rclone_remote> <mountpoint> [rclone_opts]
   repoctl.sh update <name> key=value [key=value...]
+  repoctl.sh validate [name]
+  repoctl.sh profile <hetzner|borgbase|rsyncnet>
   repoctl.sh remove [name]
   repoctl.sh purge <name> --i-know-what-im-doing <name>
 
@@ -64,6 +68,27 @@ prompt_yes_no(){
       *) echo "Please answer y or n." ;;
     esac
   done
+}
+
+setup_repo_write_only(){
+  local cfg="$1"
+  local tmp
+  tmp="$(mktemp)"
+  cp "$cfg" "$tmp"
+  if grep -qE "^WRITE_ONLY=" "$tmp"; then
+    sed -i "s|^WRITE_ONLY=.*|WRITE_ONLY=\"1\"|g" "$tmp"
+  else
+    echo "WRITE_ONLY=\"1\"" >>"$tmp"
+  fi
+  mv "$tmp" "$cfg"
+  echo "WRITE_ONLY aktiviert für $(basename "$cfg" .conf)."
+}
+
+apply_write_only_if_requested(){
+  local cfg="$1" enabled="${2:-0}"
+  if [[ "$enabled" == "1" ]]; then
+    setup_repo_write_only "$cfg"
+  fi
 }
 
 save_repo_ssh(){
@@ -122,6 +147,78 @@ parse_ssh_repo_url(){
   SSH_REPO_PATH_PARSED="/${SSH_REPO_PATH_PARSED#/}"
 }
 
+validate_repo_cfg(){
+  local cfg="$1"
+  local name err=0
+  load_conf "$cfg"
+  name="${REPO_NAME:-$(basename "$cfg" .conf)}"
+
+  [[ -n "${TYPE:-}" ]] || { echo "❌ ${name}: TYPE fehlt"; return 1; }
+  [[ -n "${REPO_URL:-}" ]] || { echo "❌ ${name}: REPO_URL fehlt"; return 1; }
+
+  case "${TYPE}" in
+    ssh)
+      [[ "${REPO_URL}" == ssh://* ]] || { echo "❌ ${name}: ungültige SSH REPO_URL"; err=1; }
+      if [[ -n "${SSH_KEY_PATH:-}" && ! -f "${SSH_KEY_PATH}" ]]; then
+        echo "❌ ${name}: SSH_KEY_PATH existiert nicht (${SSH_KEY_PATH})"
+        err=1
+      fi
+      ;;
+    smb)
+      [[ -n "${REMOTE:-}" && -n "${MOUNTPOINT:-}" && -n "${SUBDIR:-}" ]] || { echo "❌ ${name}: SMB Pflichtfelder fehlen"; err=1; }
+      ;;
+    nfs)
+      [[ -n "${REMOTE:-}" && -n "${MOUNTPOINT:-}" && -n "${SUBDIR:-}" ]] || { echo "❌ ${name}: NFS Pflichtfelder fehlen"; err=1; }
+      ;;
+    s3)
+      [[ -n "${RCLONE_REMOTE:-}" && -n "${MOUNTPOINT:-}" ]] || { echo "❌ ${name}: S3 Pflichtfelder fehlen"; err=1; }
+      ;;
+    *)
+      echo "❌ ${name}: unbekannter TYPE=${TYPE}"
+      err=1
+      ;;
+  esac
+
+  if [[ "${WRITE_ONLY:-0}" == "1" ]]; then
+    echo "ℹ️  ${name}: WRITE_ONLY aktiv (prune/compact werden in backup.sh übersprungen)."
+  fi
+
+  if [[ "$err" -eq 0 ]]; then
+    echo "✅ ${name}: Konfiguration valide"
+  fi
+  return "$err"
+}
+
+show_provider_profile(){
+  local provider="$1"
+  case "${provider,,}" in
+    hetzner)
+      cat <<TXT
+Provider-Profil: Hetzner Storage Box
+- URL Schema: ssh://<user>@<host>:23/./home/<subdir>
+- Empfehlung: add-hetzner-interactive [--write-only]
+TXT
+      ;;
+    borgbase)
+      cat <<TXT
+Provider-Profil: BorgBase
+- URL Schema: ssh://<repoid>@<repoid>.repo.borgbase.com:22/./repo
+- Empfehlung: add-borgbase-interactive [--write-only]
+TXT
+      ;;
+    rsyncnet|rsync.net)
+      cat <<TXT
+Provider-Profil: rsync.net
+- URL Schema: ssh://<user>@<user>.rsync.net:22/./borg/<repo-name>
+- Empfehlung: add-rsyncnet-interactive [--write-only]
+TXT
+      ;;
+    *)
+      die "Unknown provider profile: $provider"
+      ;;
+  esac
+}
+
 interactive_add_ssh(){
   require_root
   local name host port user base_dir key_dir key_file repo_url
@@ -156,13 +253,104 @@ interactive_add_ssh(){
   base_dir="/${base_dir#/}"
   repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
   save_repo_ssh "$name" "$repo_url" "$key_file"
+  if prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
+    setup_repo_write_only "${REPOS_DIR}/${name}.conf"
+  fi
   echo "SSH repo configured as: $repo_url"
+  echo "Stored SSH key path: $key_file"
+}
+
+interactive_add_borgbase(){
+  require_root
+  local forced_write_only="${1:-0}"
+  local name repoid port key_dir key_file repo_url
+
+  echo "Interaktiver BorgBase-Assistent"
+  prompt_required name "Repo-Name" "borgbase"
+  valid_name "$name"
+  prompt_required repoid "BorgBase Repo-ID (z. B. abc12345)"
+  prompt_required port "SSH-Port" "22"
+
+  key_dir="${CONFIG_DIR}/ssh-keys"
+  key_file="${key_dir}/${name}_borgbase_ed25519"
+  mkdir -p "$key_dir"
+  chmod 700 "$key_dir" || true
+
+  if [[ -f "$key_file" ]]; then
+    echo "SSH key already exists: $key_file"
+  else
+    echo "Generating BorgBase SSH key for '$name' ..."
+    ssh-keygen -t ed25519 -N "" -C "borg-toolkit:borgbase:${name}" -f "$key_file" >/dev/null
+    chmod 600 "$key_file" || true
+    chmod 644 "${key_file}.pub" || true
+  fi
+
+  echo
+  echo "=== Public key (bei BorgBase hinterlegen) ==="
+  cat "${key_file}.pub"
+  echo "================================================"
+  echo
+
+  repo_url="ssh://${repoid}@${repoid}.repo.borgbase.com:${port}/./repo"
+  save_repo_ssh "$name" "$repo_url" "$key_file"
+
+  if [[ "$forced_write_only" == "1" ]] || prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
+    setup_repo_write_only "${REPOS_DIR}/${name}.conf"
+  fi
+
+  echo "BorgBase repo configured as: $repo_url"
+  echo "Stored SSH key path: $key_file"
+}
+
+interactive_add_rsyncnet(){
+  require_root
+  local forced_write_only="${1:-0}"
+  local name user host port base_dir key_dir key_file repo_url
+
+  echo "Interaktiver rsync.net-Assistent"
+  prompt_required name "Repo-Name" "rsyncnet"
+  valid_name "$name"
+  prompt_required user "rsync.net SSH-User"
+  prompt_required host "rsync.net Host" "${user}.rsync.net"
+  prompt_required port "SSH-Port" "22"
+  prompt_required base_dir "Repo-Unterverzeichnis unter Home" "borg/${name}"
+
+  key_dir="${CONFIG_DIR}/ssh-keys"
+  key_file="${key_dir}/${name}_rsyncnet_ed25519"
+  mkdir -p "$key_dir"
+  chmod 700 "$key_dir" || true
+
+  if [[ -f "$key_file" ]]; then
+    echo "SSH key already exists: $key_file"
+  else
+    echo "Generating rsync.net SSH key for '$name' ..."
+    ssh-keygen -t ed25519 -N "" -C "borg-toolkit:rsyncnet:${name}" -f "$key_file" >/dev/null
+    chmod 600 "$key_file" || true
+    chmod 644 "${key_file}.pub" || true
+  fi
+
+  echo
+  echo "=== Public key (bei rsync.net hinterlegen) ==="
+  cat "${key_file}.pub"
+  echo "==============================================="
+  echo
+
+  base_dir="/${base_dir#/}"
+  repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
+  save_repo_ssh "$name" "$repo_url" "$key_file"
+
+  if [[ "$forced_write_only" == "1" ]] || prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
+    setup_repo_write_only "${REPOS_DIR}/${name}.conf"
+  fi
+
+  echo "rsync.net repo configured as: $repo_url"
   echo "Stored SSH key path: $key_file"
 }
 
 interactive_add_hetzner(){
   require_root
-  local name host port user base_dir key_dir key_file repo_url key_type key_bits key_label
+  local forced_write_only="${1:-0}"
+  local name host port user base_dir key_dir key_file repo_url key_type key_bits key_label write_only
 
   echo "Interaktiver Hetzner-Standort-Assistent"
   echo ""
@@ -232,6 +420,18 @@ interactive_add_hetzner(){
   echo "Remote Hetzner-Standort konfiguriert: $repo_url"
   echo "SSH-Key für diesen Standort: $key_file"
 
+  write_only="0"
+  if [[ "$forced_write_only" == "1" ]]; then
+    write_only="1"
+    echo "WRITE_ONLY ist per Option erzwungen (--write-only)."
+  elif prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "y"; then
+    write_only="1"
+  fi
+  if [[ "$write_only" == "1" ]]; then
+    setup_repo_write_only "${REPOS_DIR}/${name}.conf"
+    echo "Hinweis: Für Write-Only muss auf dem Ziel der append-only Modus gesetzt sein."
+  fi
+
   echo
   echo "WICHTIG: Hinterlege den obigen Public Key zuerst im Hetzner Storage Box / SSH-Key-Panel."
   if ! prompt_yes_no "Soll jetzt die Initialisierung (borg init + Key-Export) gestartet werden?" "y"; then
@@ -239,7 +439,21 @@ interactive_add_hetzner(){
     return 0
   fi
 
-  /opt/borg-toolkit/bin/repoinit.sh "$name"
+  local init_try=1
+  while true; do
+    if /opt/borg-toolkit/bin/repoinit.sh "$name"; then
+      break
+    fi
+    if [[ "$init_try" -eq 1 ]]; then
+      echo "Initiale Einrichtung fehlgeschlagen."
+      if prompt_yes_no "Soll die Initialisierung erneut versucht werden?" "y"; then
+        init_try=2
+        continue
+      fi
+    fi
+    echo "Initialisierung abgebrochen oder weiterhin fehlgeschlagen."
+    return 1
+  done
 }
 
 interactive_add_nfs(){
@@ -252,6 +466,9 @@ interactive_add_nfs(){
   prompt_required subdir "Unterordner für diese Borg-Instanz" "borg-repo"
   prompt_required opts "NFS Optionen" "${NFS_DEFAULT_OPTS:-defaults}"
   save_repo_nfs "$name" "$remote" "$mountpoint" "$subdir" "$opts"
+  if prompt_yes_no "Soll dieses Repo als Write-Only (append-only) konfiguriert werden?" "n"; then
+    setup_repo_write_only "${REPOS_DIR}/${name}.conf"
+  fi
   echo "NFS repo configured: ${mountpoint}/${subdir}"
 }
 
@@ -335,21 +552,61 @@ case "$CMD" in
 
   add-ssh)
     require_root
+    WRITE_ONLY_MODE="0"
+    if [[ "${1:-}" == "--write-only" ]]; then
+      WRITE_ONLY_MODE="1"
+      shift
+    fi
     NAME="${1:-}"; REPO_URL="${2:-}"
     [[ -n "$NAME" && -n "$REPO_URL" ]] || { usage; exit 1; }
     save_repo_ssh "$NAME" "$REPO_URL"
+    apply_write_only_if_requested "${REPOS_DIR}/${NAME}.conf" "$WRITE_ONLY_MODE"
     ;;
 
   add-ssh-interactive)
     interactive_add_ssh
     ;;
 
+  add-borgbase-interactive)
+    WRITE_ONLY_MODE="0"
+    if [[ "${1:-}" == "--write-only" ]]; then
+      WRITE_ONLY_MODE="1"
+      shift
+    elif [[ -n "${1:-}" ]]; then
+      usage; exit 1
+    fi
+    interactive_add_borgbase "$WRITE_ONLY_MODE"
+    ;;
+
+  add-rsyncnet-interactive)
+    WRITE_ONLY_MODE="0"
+    if [[ "${1:-}" == "--write-only" ]]; then
+      WRITE_ONLY_MODE="1"
+      shift
+    elif [[ -n "${1:-}" ]]; then
+      usage; exit 1
+    fi
+    interactive_add_rsyncnet "$WRITE_ONLY_MODE"
+    ;;
+
   add-hetzner-interactive)
-    interactive_add_hetzner
+    WRITE_ONLY_MODE="0"
+    if [[ "${1:-}" == "--write-only" ]]; then
+      WRITE_ONLY_MODE="1"
+      shift
+    elif [[ -n "${1:-}" ]]; then
+      usage; exit 1
+    fi
+    interactive_add_hetzner "$WRITE_ONLY_MODE"
     ;;
 
   add-smb)
     require_root
+    WRITE_ONLY_MODE="0"
+    if [[ "${1:-}" == "--write-only" ]]; then
+      WRITE_ONLY_MODE="1"
+      shift
+    fi
     NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; SUBDIR="${4:-}"; OPTS="${5:-vers=3.0,iocharset=utf8,nofail}"; CREDFILE="${6:-${CONFIG_DIR}/creds/${NAME}.cred}"
     [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" && -n "$SUBDIR" ]] || { usage; exit 1; }
     valid_name "$NAME"
@@ -367,14 +624,21 @@ CREDENTIALS="$CREDFILE"
 REPO_URL="${MOUNTPOINT}/${SUBDIR}"
 EOF
     echo "Added repo: $NAME (smb)"
+    apply_write_only_if_requested "${REPOS_DIR}/${NAME}.conf" "$WRITE_ONLY_MODE"
     ;;
 
 
   add-nfs)
     require_root
+    WRITE_ONLY_MODE="0"
+    if [[ "${1:-}" == "--write-only" ]]; then
+      WRITE_ONLY_MODE="1"
+      shift
+    fi
     NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; SUBDIR="${4:-}"; OPTS="${5:-${NFS_DEFAULT_OPTS:-defaults}}"
     [[ -n "$NAME" && -n "$REMOTE" && -n "$MOUNTPOINT" && -n "$SUBDIR" ]] || { usage; exit 1; }
     save_repo_nfs "$NAME" "$REMOTE" "$MOUNTPOINT" "$SUBDIR" "$OPTS"
+    apply_write_only_if_requested "${REPOS_DIR}/${NAME}.conf" "$WRITE_ONLY_MODE"
     ;;
 
   add-nfs-interactive)
@@ -383,6 +647,11 @@ EOF
 
   add-s3)
     require_root
+    WRITE_ONLY_MODE="0"
+    if [[ "${1:-}" == "--write-only" ]]; then
+      WRITE_ONLY_MODE="1"
+      shift
+    fi
     NAME="${1:-}"; RCLONE_REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; RCLONE_OPTS="${4:-"--vfs-cache-mode writes --dir-cache-time 60s"}"
     [[ -n "$NAME" && -n "$RCLONE_REMOTE" && -n "$MOUNTPOINT" ]] || { usage; exit 1; }
     valid_name "$NAME"
@@ -399,6 +668,30 @@ REPO_URL="$MOUNTPOINT"
 EOF
     echo "Added repo: $NAME (s3 via rclone mount)"
     echo "Enable mount: systemctl enable --now rclone-mount@${NAME}.service"
+    apply_write_only_if_requested "${REPOS_DIR}/${NAME}.conf" "$WRITE_ONLY_MODE"
+    ;;
+
+  validate)
+    NAME="${1:-}"
+    if [[ -n "$NAME" ]]; then
+      valid_name "$NAME"
+      CFG="${REPOS_DIR}/${NAME}.conf"
+      [[ -f "$CFG" ]] || die "No such repo: $NAME"
+      validate_repo_cfg "$CFG"
+      exit $?
+    fi
+    shopt -s nullglob
+    rc=0
+    for cfg in "${REPOS_DIR}"/*.conf; do
+      validate_repo_cfg "$cfg" || rc=1
+    done
+    exit $rc
+    ;;
+
+  profile)
+    PROVIDER="${1:-}"
+    [[ -n "$PROVIDER" ]] || { usage; exit 1; }
+    show_provider_profile "$PROVIDER"
     ;;
 
   update)

@@ -38,7 +38,11 @@ configure_repo_access(){
   unset BORG_RSH
   if [[ "${TYPE:-}" == "ssh" && -n "${SSH_KEY_PATH:-}" ]]; then
     [[ -f "${SSH_KEY_PATH}" ]] || die "SSH key not found: ${SSH_KEY_PATH}"
-    BORG_RSH="ssh -i ${SSH_KEY_PATH} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+    BORG_RSH="ssh -i ${SSH_KEY_PATH} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no"
     export BORG_RSH
   fi
+}
+
+repo_write_only(){
+  [[ "${WRITE_ONLY:-0}" == "1" ]]
 }
