@@ -49,21 +49,31 @@ fi
 
 if [[ "${TYPE}" == "ssh" ]]; then
   if parse_ssh_repo_url "${REPO_URL}"; then
+    remote_parent_dir="$(dirname "${SSH_REPO_PATH_PARSED}")"
+
     local_remote_parent=""
     if [[ "${SSH_REPO_IS_RELATIVE}" == "1" ]]; then
-      echo "==> ensure remote parent dir (relative): $(dirname "${SSH_REPO_PATH_PARSED}")"
-      local_remote_parent="./$(dirname "${SSH_REPO_PATH_PARSED}")"
+      local_remote_parent="./${remote_parent_dir}"
     else
-      echo "==> ensure remote parent dir: $(dirname "${SSH_REPO_PATH_PARSED}")"
-      local_remote_parent="$(dirname "${SSH_REPO_PATH_PARSED}")"
+      local_remote_parent="${remote_parent_dir}"
     fi
 
-    SSH_CMD=(ssh -p "${SSH_PORT_PARSED}" -o StrictHostKeyChecking=accept-new)
-    if [[ -n "${SSH_KEY_PATH:-}" ]]; then
-      SSH_CMD+=( -i "${SSH_KEY_PATH}" -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no )
+    if [[ "${remote_parent_dir}" == "." || "${remote_parent_dir}" == "/" ]]; then
+      echo "==> remote repo path has no creatable parent dir; skipping parent dir creation (${remote_parent_dir})"
+    else
+      if [[ "${SSH_REPO_IS_RELATIVE}" == "1" ]]; then
+        echo "==> ensure remote parent dir (relative): ${remote_parent_dir}"
+      else
+        echo "==> ensure remote parent dir: ${remote_parent_dir}"
+      fi
+
+      SSH_CMD=(ssh -p "${SSH_PORT_PARSED}" -o StrictHostKeyChecking=accept-new)
+      if [[ -n "${SSH_KEY_PATH:-}" ]]; then
+        SSH_CMD+=( -i "${SSH_KEY_PATH}" -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no )
+      fi
+      SSH_CMD+=( "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" "mkdir -p '${local_remote_parent}'" )
+      "${SSH_CMD[@]}"
     fi
-    SSH_CMD+=( "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" "mkdir -p '${local_remote_parent}'" )
-    "${SSH_CMD[@]}"
   fi
 elif [[ "${TYPE}" == "smb" || "${TYPE}" == "nfs" ]]; then
   echo "==> ensure local repo dir: ${REPO_URL}"
