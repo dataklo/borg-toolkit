@@ -26,6 +26,11 @@ load_conf(){
   source "$file"
 }
 
+reset_repo_conf(){
+  unset REPO_NAME REPO_URL TYPE SSH_KEY_PATH WRITE_ONLY
+  unset REMOTE MOUNTPOINT SUBDIR OPTIONS RCLONE_REMOTE
+}
+
 now_iso(){ date +%Y-%m-%dT%H:%M:%S; }
 
 append_only_args(){

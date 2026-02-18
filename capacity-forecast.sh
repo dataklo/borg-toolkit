@@ -37,6 +37,7 @@ report="📈 Borg Capacity Forecast auf ${HOST}\n"
 
 shopt -s nullglob
 for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
+  reset_repo_conf
   load_conf "$cfg"
   repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
   repo_url="${REPO_URL:?Missing REPO_URL in $cfg}"

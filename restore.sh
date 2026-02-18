@@ -32,6 +32,7 @@ declare -A endpoint_labels=()
 declare -A endpoint_repos=()
 
 for cfg in "${cfgs[@]}"; do
+  reset_repo_conf
   load_conf "$cfg"
   repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
   repo_url="${REPO_URL}"
@@ -85,6 +86,7 @@ REPO="${repo_urls[$repo_idx]:-}"
 
 selected_name="${repo_names[$repo_idx]}"
 selected_cfg="${CONFIG_DIR}/repos.d/${selected_name}.conf"
+reset_repo_conf
 load_conf "$selected_cfg"
 configure_repo_access
 

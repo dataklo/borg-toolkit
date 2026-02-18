@@ -29,6 +29,7 @@ if (( age_sec > max_sec )); then
   if [[ "${HEALTH_CHECK_REPOS:-1}" == "1" ]]; then
     shopt -s nullglob
     for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
+      reset_repo_conf
       load_conf "$cfg"
       repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
       repo_url="${REPO_URL:?Missing REPO_URL in $cfg}"
