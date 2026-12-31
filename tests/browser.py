@@ -167,6 +167,16 @@ def main(work, playwright):
     page.click("#installPackages")
     page.wait_for_selector('#jobStatus:has-text("Paketinstallation")')
     assert received == [("applyPackages", "", "tools", "a"*32)]
+    page.click('nav a[href="#settings"]')
+    page.click("#configureMail")
+    assert not page.is_checked("#mailEnabled")
+    page.select_option("#mailMode", "tls")
+    assert page.input_value("#mailPort") == "465"
+    page.fill("#mailRecipients", "first@example.org; other@example.org")
+    for width in (320, 1360):
+        page.set_viewport_size(dict(width=width, height=920))
+        assert page.locator("#editor").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    page.keyboard.press("Escape")
     page.click('a[href="/access"]')
     page.check('input[value="custom"]')
     certificate = tls.self_signed()

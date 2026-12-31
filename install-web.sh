@@ -15,7 +15,7 @@ fi
 install -d -o root -g borg-web -m 0710 "$STATE_DIR"
 install -d -o borg-web -g borg-web -m 0700 /var/lib/borg-toolkit-web
 install -d -m 755 /usr/local/lib/borg-toolkit-web
-install -m 644 web/{VERSION,server.py,security.py,tls.py,webctl.py,access.html,access.js,access.css,state.py,jobs.py,targets.py,index.html,app.js,sites.js,manage.js,style.css,storage.svg} /usr/local/lib/borg-toolkit-web/
+install -m 644 web/{VERSION,server.py,security.py,tls.py,webctl.py,access.html,access.js,access.css,state.py,mail_alerts.py,jobs.py,targets.py,index.html,app.js,sites.js,manage.js,style.css,storage.svg} /usr/local/lib/borg-toolkit-web/
 install -m 644 systemd/{borg-web.service,borg-toolkit-runner.socket,borg-toolkit-runner@.service} /etc/systemd/system/
 bin/web-access.sh init
 sync_dashboard

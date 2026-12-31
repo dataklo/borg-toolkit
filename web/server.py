@@ -177,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
                     access.sessions.clear()
                 return self.reply(200, self.server.certificate, cookie="")
             if self.path == "/api/action":
-                if request.get("action") in (*jobs.PROVISION, "installToolkit"):
+                if request.get("action") in (*jobs.PROVISION, "installToolkit", "mailSave", "mailTest"):
                     with access.lock:
                         if session not in access.sessions:
                             raise security.Rejected

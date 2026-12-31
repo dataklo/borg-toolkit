@@ -2,6 +2,7 @@
 import json
 import re
 import targets
+import mail_alerts
 
 SOCKET = "/run/borg-toolkit-runner.sock"
 ACTIONS = {"backup", "archives", "browse", "search", "restore", "dryrun", "capacity", "doctor",
@@ -41,6 +42,14 @@ def setup_job(request):
 
 
 def validate(request):
+    if type(request) is dict and request.get("action") in ("mailSave", "mailTest"):
+        fields = {"action", "previous"}
+        if request["action"] == "mailSave":
+            fields.add("config")
+            mail_alerts.validate(request.get("config"))
+        if set(request) != fields or not isinstance(request["previous"], str):
+            raise ValueError("E-Mail-Einstellungen prüfen.")
+        return request["action"], "", "", ""
     if type(request) is dict and request.get("action") == "installToolkit":
         if (set(request) != {"action", "revision", "base", "confirm"} or request["confirm"] is not True
                 or not all(isinstance(request[k], str) and re.fullmatch("[0-9a-f]{40}", request[k])

@@ -194,6 +194,15 @@ def apply_event(data, event, args):
             data.pop("checks", None)
         data["defaults"] = dict(compression=compression, jobs="all" if jobs == "all" else int(jobs), hours=int(hours))
         data["defaults"].update(stagger=int(os.getenv("REPO_STAGGER_MIN", "0")), load=int(os.getenv("REPO_LOAD_PERCENT", "0")))
+        if (CONFIG/"smtp.json").exists():
+            import mail_alerts
+            try:
+                data["mail"] = mail_alerts.public(mail_alerts.load())
+            except (ValueError, OSError, KeyError, TypeError):
+                data["mail"] = {"invalid": True}
+        else:
+            data.pop("mail", None)
+            data.pop("mailDelivery", None)
         data["webSetup"] = (CONFIG/"web-setup.enabled").is_file()
         data["inventory"] = targets.inventory(CONFIG, repos)
         data["sources"] = sorted(f.stem for f in (CONFIG/"sources.d").glob("*.conf") if targets.valid_name(f.stem))

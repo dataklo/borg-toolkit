@@ -94,6 +94,14 @@ def first_backup():
          current=password, smb=dict(user="backup", domain="", password=secret))
     cred = state.CONFIG/"creds/nas.cred"
     assert secret in cred.read_text() and cred.stat().st_mode & 0o777 == 0o600
+    smtp = dict(enabled=False, warnings=True, host="smtp.invalid", port=587, mode="starttls",
+                sender="sender@example.org", recipients=["first@example.org", "other@example.org"],
+                username="user", password=secret)
+    config = dict(action="mailSave", previous="", config=smtp)
+    assert web_client.post(host, context, endpoint, config, auth)[0] == 401
+    call(**config, current=password)
+    assert state.snapshot()["mail"]["recipients"] == smtp["recipients"]
+    assert secret in (state.CONFIG/"smtp.json").read_text()
     for path in (state.JOB, state.JOURNAL, state.PREFS):
         assert secret not in path.read_text() and password not in path.read_text()
 

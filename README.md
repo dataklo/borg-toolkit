@@ -1,6 +1,6 @@
 # Borg Toolkit
 
-Verschlüsselte Backups mit Borg 1.x für einen Linux-Server. Das Toolkit sichert lokale Verzeichnisse und eingebundene SMB- oder NFS-Quellen auf ein oder mehrere Ziele. Es unterstützt lokale Borg-Repositories, SSH, SMB, NFS und experimentell rclone-Mounts. Telegram und ntfy sind optional.
+Verschlüsselte Backups mit Borg 1.x für einen Linux-Server. Das Toolkit sichert lokale Verzeichnisse und eingebundene SMB- oder NFS-Quellen auf ein oder mehrere Ziele. Es unterstützt lokale Borg-Repositories, SSH, SMB, NFS und experimentell rclone-Mounts. E-Mail, Telegram und ntfy sind optional.
 
 **[Neu aufsetzen und die erste Datei zurückholen](docs/NEUSTART.md)** · Anleitung für eine leere VM mit Beispiel für tägliche, wöchentliche und monatliche Ziele. Die Konfiguration eines alten Servers wird dafür nicht benötigt.
 
@@ -28,6 +28,19 @@ ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 Der Installer prüft das Paket, schützt bestehende Installationsverzeichnisse und gleichnamige systemd-Units, installiert nach `/opt/borg-toolkit` und prüft den HTTPS-Zugriff. Die Sicherungstimer bleiben zunächst aus. Bei einem abgebrochenen Lauf nach dem Kopieren zuerst den Fehler beheben und dann aus `/opt/borg-toolkit` mit `sudo ./install.sh --web` fortfahren. Ohne Änderungen an der VM lässt sich die eingebettete Prüfsumme über `bash ./borg-toolkit-ubuntu.run --verify` prüfen.
 
 **Bereits geklontes Repository** – Befindet sich der vollständige Checkout außerhalb von `/opt/borg-toolkit` auf der frischen VM, genügt im Repo `sudo bash ./install-ubuntu.sh`. Liegt er bereits unter `/opt/borg-toolkit`, starte dort `sudo ./install.sh --web`. Für bestehende Installationen ist der Ein-Datei-Installer gesperrt.
+
+## Neu in RC6 – E-Mail bei Fehlern
+
+Unter **Einstellungen → E-Mail-Benachrichtigungen → SMTP einrichten** kannst du ein vorhandenes Versandkonto oder SMTP-Relay nutzen. Das Toolkit sendet ausschließlich ausgehend. Es ruft kein Postfach ab und öffnet keinen SMTP-Port. Die automatische Zustellung ist anfangs ausgeschaltet.
+
+1. SMTP-Server und Verschlüsselung des Anbieters eintragen. Üblich sind **STARTTLS auf Port 587** oder **direktes TLS auf Port 465**. Die Verbindung erfordert ein vertrauenswürdiges Zertifikat für den angegebenen Servernamen.
+2. SMTP-Benutzer und möglichst ein separates App-Passwort eintragen. Bei einem Relay ohne Anmeldung beide Felder leer lassen. Den freigegebenen Absender und bis zu 20 Empfänger als einfache Adressen angeben, getrennt durch Zeilenumbruch, Komma oder Semikolon. Empfänger sehen die weiteren Adressen nicht.
+3. **Bei Fehlern automatisch E-Mails senden** einschalten. Bei Bedarf zusätzlich Warnungen einschalten, etwa für überfällige Backups oder knappen Speicher. Mit dem Webpasswort bestätigen und speichern.
+4. Über **Testmail senden** den Versand an alle gespeicherten Empfänger ausdrücklich bestätigen. Eine Testmail ist auch bei ausgeschaltetem automatischem Versand möglich. Prüfe den Eingang und den Spam-Ordner. Die Statusanzeige bestätigt die Annahme durch den SMTP-Server.
+
+Fehlerberichte umfassen fehlgeschlagene Backups, Integritätsprüfungen, Restore-Tests und ausgewählte Webaufträge. Die Überwachung meldet neu erkannte Ausfälle von Quellen und Zielen, wenn **Meldungen der Überwachung** aktiv ist. Erfolgsberichte allein lösen keine E-Mail aus. Nachrichten können Server-, Archiv- und Standortnamen enthalten. Ein fehlgeschlagener Mailversand ändert das Ergebnis der Sicherung nicht. Es gibt keine lokale Mailwarteschlange. Für einen Ausfall der gesamten VM brauchst du externe Überwachung.
+
+Die VM speichert die SMTP-Konfiguration einschließlich Passwort unter `/etc/borg-toolkit/smtp.json` mit Modus 600. Die Datei ist vom JSON- und Notfallexport ausgenommen. Bewahre die Zugangsdaten separat auf. Das SMTP-Passwort wird beim Bearbeiten mit leerem Passwortfeld beibehalten, solange Server, Port, Verschlüsselung und Benutzer gleich bleiben.
 
 ## Version auswählen und zurückwechseln ab RC5
 

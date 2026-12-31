@@ -445,3 +445,9 @@ progress.critical {accent-color:#db4d4d}
 #certificateWarning:not([hidden]) {display:block;margin-bottom:16px;padding:12px 16px;border-radius:10px;background:#fff2cf;color:#88420a}
 #toolkitForm {grid-template-columns:minmax(0,1fr)}
 #toolkitRevision {width:100%}
+#mailPanel {flex-wrap:wrap;gap:12px}
+#mailPanel small {display:block}
+.mail-buttons {display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#mailForm,#mailTestForm {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+#mailRecipients {font:inherit;font-weight:400;padding:10px;border:1px solid var(--line);border-radius:8px;resize:vertical;max-width:100%}
+#mailPanel div {white-space:normal;width:auto;overflow-wrap:anywhere}

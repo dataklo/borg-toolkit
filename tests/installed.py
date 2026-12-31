@@ -65,6 +65,12 @@ source = folder/"source"
 source.mkdir()
 test_file = source/"check.txt"
 test_file.write_text("Backup and restore on Ubuntu\n")
+# Exercise the packaged SMTP form handler without sending anything.
+run("mailSave", current=password, previous="", config=dict(enabled=False, warnings=True,
+    host="mail.invalid", port=587, mode="starttls", username="", password="",
+    sender="from@example.org", recipients=["alert@example.org"]))
+assert read("status")["mail"]["enabled"] is False
+assert "password" not in read("status")["mail"]
 run("sourceAdd", current=password, name="docs", kind="local", address=str(source))
 destination = dict(kind="local", address=str(folder/"repository"), append=False)
 settings = dict(sites={"local":dict(targets.DEFAULT, **destination)})

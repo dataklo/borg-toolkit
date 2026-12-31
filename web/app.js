@@ -272,6 +272,7 @@ function preferencesForm() {
     ${numeric("monitorMinutes","Erreichbarkeit prüfen","Intervall für Quellen und aktivierte Ziele. 0 deaktiviert die regelmäßige Messung.",1440,"Minuten")}
     ${numeric("updateDays","Nach Updates suchen","Prüft GitHub auf einen neueren Stand. 0 schaltet die automatische Prüfung aus.",30,"Tage")}
     ${numeric("packageDays","Systemupdates prüfen","Aktualisiert die APT-Paketlisten und erstellt eine Vorschau. Installation nur nach Bestätigung. 0 deaktiviert die Prüfung.",30,"Tage")}
+    <div id="mailPanel" class="field">${mailPanel()}</div>
     <div class="field"><label for="alerts">Meldungen der Überwachung<small>Ausfälle, Entwarnungen, Restore-Tests und Updates über die eingerichteten Kanäle melden.</small></label>
       <select id="alerts">${monitorOptions(previous.alerts)}</select></div>
     <div class="actions"><button type="button" class="outline" id="reset">Serverwerte übernehmen</button>
@@ -356,6 +357,10 @@ function render() {
   if (page==="settings") {
     $("content").innerHTML=preferencesForm();
     $("form").onsubmit=save;
+    $("mailPanel").onclick=e=>{
+      if (e.target.closest("#configureMail")) editMail();
+      if (e.target.closest("#testMail")) testMail();
+    };
     chooseMode(previous.jobs);
     $("one").onclick=()=>chooseMode(1);
     $("limit").onclick=()=>chooseMode(Number($("jobs").value));

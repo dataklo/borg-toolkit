@@ -1,6 +1,6 @@
 "use strict";
 
-const jobNames={installToolkit:"Toolkit-Wechsel",sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
+const jobNames={mailSave:"E-Mail-Einstellungen",mailTest:"Testmail",installToolkit:"Toolkit-Wechsel",sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
   preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
   dryrun:"Probewiederherstellung",doctor:"Systemcheck",verify:"Datenintegrität",smoke:"Restore-Test",
   packages:"Paketprüfung",applyPackages:"Paketinstallation",
@@ -26,6 +26,7 @@ async function runJob(payload, complete) {
     const response=await fetch("/api/action",{method:"POST",
       headers:{"Content-Type":"application/json","X-Borg-Toolkit":"1"},body:JSON.stringify(payload)});
     delete payload.current;
+    delete payload.config;
     delete payload.smb;
     const job=await response.json();
     if (!response.ok) return siteError(job.error||"Auftrag konnte nicht gestartet werden.");
@@ -49,6 +50,14 @@ async function runJob(payload, complete) {
       data.job=status;
       showJob(status);
       if (status.status==="running") continue;
+      if (["mailSave","mailTest"].includes(payload.action)) {
+        const updated=await fetch("/api/status");
+        if (!updated.ok) throw Error();
+        const fresh=await updated.json();
+        data.mail=fresh.mail;
+        data.mailDelivery=fresh.mailDelivery;
+        if ($("mailPanel")) $("mailPanel").innerHTML=mailPanel();
+      }
       if (status.status==="ok" && complete) complete(status);
       if (preview && status.status!=="ok") siteError("Vorschau fehlgeschlagen. Prüfe Ziel und Serverjournal.");
       if (!preview && page!=="settings") await refresh();
@@ -369,5 +378,61 @@ function chooseToolkit() {
     const row=rows[$("toolkitRevision").value];
     if (!row || !$("toolkitConfirm").checked) return;
     runJob({action:"installToolkit",revision:row.revision,base:row.base,confirm:true,current:$("approvePassword").value});
+  };
+}
+
+function mailPanel() {
+  const cfg=data.mail, last=data.mailDelivery;
+  const status={ok:"Vom SMTP-Server angenommen",tls:"TLS oder Zertifikat prüfen",auth:"Anmeldung abgelehnt",
+    recipients:"Empfänger abgelehnt",error:"Versand fehlgeschlagen oder nur teilweise angenommen"};
+  if (cfg?.invalid) return "<b>E-Mail · SMTP-Datei auf der VM prüfen</b>";
+  return `<div><b>E-Mail-Benachrichtigungen</b>
+    <small>${cfg?.enabled?`${cfg.warnings?"Fehler und Warnungen":"Nur Fehler"} · ${cfg.recipients.length} Empfänger`:"Versand deaktiviert"}</small>
+    ${last?`<small>${last.test?"Testmail":"Letzte Meldung"} · ${date(last.time)} · ${status[last.status]}</small>`:""}</div>
+    <div class="mail-buttons"><button type="button" class="outline" id="configureMail">SMTP einrichten</button>
+    ${cfg?'<button type="button" class="link" id="testMail">Testmail senden</button>':""}</div>`;
+}
+
+function editMail() {
+  const cfg=data.mail||{port:587,mode:"starttls",recipients:[],enabled:false,warnings:true};
+  openEditor("E-Mail-Benachrichtigungen",`<form id="mailForm" class="edit-section">
+    <small>Nur ausgehende Nachrichten. Ein Versandfehler hat keinen Einfluss auf deine Sicherungen.</small>
+    <label class="tick"><input id="mailEnabled" type="checkbox" ${cfg.enabled?"checked":""}> Bei Fehlern automatisch E-Mails senden</label>
+    <label class="tick"><input id="mailWarnings" type="checkbox" ${cfg.warnings?"checked":""}> Auch Warnungen senden, etwa bei knappem Speicher</label>
+    <div class="edit-row"><label>SMTP-Server<input required id="mailHost" maxlength="253" placeholder="smtp.example.org" value="${esc(cfg.host||"")}"></label>
+    <label>Port<input required type="number" id="mailPort" min="1" max="65535" value="${cfg.port}"></label></div>
+    <label>Verschlüsselung<select id="mailMode"><option value="starttls">STARTTLS · 587</option><option value="tls">Direktes TLS · 465</option></select></label>
+    <div class="edit-row"><label>SMTP-Benutzer<input id="mailUser" autocomplete="off" maxlength="512" value="${esc(cfg.username||"")}"></label>
+    <label>SMTP-Passwort<input type="password" id="mailPassword" autocomplete="off" maxlength="512" placeholder="${cfg.username?"Leer lassen zum Beibehalten":"App-Passwort"}"></label></div>
+    <small>Für ein Relay ohne Anmeldung beide Felder leer lassen. Bei Änderungen am Server oder Login das SMTP-Passwort neu eingeben.</small>
+    <label>Absender<input required type="email" id="mailSender" value="${esc(cfg.sender||"")}"></label>
+    <label>Empfänger<textarea id="mailRecipients" rows="3" required placeholder="admin@example.org">${esc(cfg.recipients.join("\n"))}</textarea></label>
+    <small>Bis zu 20 Adressen, getrennt durch Komma, Semikolon oder Zeilenumbruch. Die Adressen bleiben für andere Empfänger verborgen.</small>
+    ${confirmPassword}
+    <button class="primary">E-Mail-Einstellungen speichern</button>
+  </form>`);
+  $("mailMode").value=cfg.mode;
+  $("mailMode").onchange=()=>$("mailPort").value=$("mailMode").value==="tls"?465:587;
+  $("mailForm").onsubmit=e=>{
+    e.preventDefault();
+    const config={enabled:$("mailEnabled").checked,warnings:$("mailWarnings").checked,
+      host:$("mailHost").value.trim(),port:Number($("mailPort").value),mode:$("mailMode").value,
+      username:$("mailUser").value.trim(),password:$("mailPassword").value,sender:$("mailSender").value.trim(),
+      recipients:$("mailRecipients").value.split(/[,;\n]/).map(s=>s.trim()).filter(Boolean)};
+    runJob({action:"mailSave",previous:cfg.id||"",current:$("approvePassword").value,config},
+      ()=>toast("Gespeichert. Prüfe den Versand mit einer Testmail."));
+  };
+}
+
+function testMail() {
+  const cfg=data.mail;
+  openEditor("Testmail senden",`<form id="mailTestForm" class="edit-section">
+    <p>Diese Testmail geht einmalig an alle gespeicherten Empfänger, auch bei deaktiviertem automatischem Versand.</p>
+    <p>${cfg.recipients.map(esc).join("<br>")}</p>${confirmPassword}
+    <button class="primary">Jetzt Testmail senden</button></form>`);
+  $("mailTestForm").onsubmit=e=>{
+    e.preventDefault();
+    runJob({action:"mailTest",previous:cfg.id,current:$("approvePassword").value},
+      ()=>toast("Der SMTP-Server hat die Testmail angenommen."));
   };
 }

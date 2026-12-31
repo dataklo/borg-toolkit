@@ -9,6 +9,8 @@ import time
 import uuid
 
 import jobs
+import mail_alerts
+import signal
 import provision
 import state
 import targets
@@ -82,11 +84,16 @@ def main():
         arguments = jobs.validate(request)
         action, name, _, _ = arguments
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if action not in ("enable", "disable", "updates", "monitor"):
+        if action not in ("enable", "disable", "updates", "monitor", "mailSave", "mailTest"):
             with (state.STATE / "backup.lock").open("a") as backup:
                 os.fchmod(backup.fileno(), 0o644)
                 fcntl.flock(backup, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if action in jobs.PROVISION:
+        if action in ("mailSave", "mailTest"):
+            try:
+                mail = mail_alerts.prepare(request)
+            except ValueError as error:
+                return reply({"error": str(error)})
+        elif action in jobs.PROVISION:
             provision.check(request)
         elif name:
             entry = targets.inventory(state.CONFIG, [name]).get(name)
@@ -103,7 +110,17 @@ def main():
     state.atomic(state.JOB, job, 0o644)
     try:
         reply(job)
-        if action in jobs.PROVISION:
+        if action == "mailSave":
+            mail_alerts.save(mail)
+        elif action == "mailTest":
+            signal.signal(signal.SIGALRM, mail_alerts.timeout)
+            signal.alarm(25)
+            try:
+                if not mail_alerts.send(mail, "Testnachricht des Borg Toolkit. Der SMTP-Versand ist eingerichtet.", test=True):
+                    raise ValueError("Testmail fehlgeschlagen.")
+            finally:
+                signal.alarm(0)
+        elif action in jobs.PROVISION:
             job.update(provision.run(request))
         else:
             execute(job, arguments)
@@ -111,6 +128,13 @@ def main():
     except Exception as error:
         print("Job failed:", error, file=sys.stderr)
         job["status"] = "error"
+        if action in ("restore", "dryrun", "doctor", "applyPackages", "installToolkit", "targetAdd", "sourceAdd"):
+            try:
+                subprocess.run([sys.executable, "-B", str(SCRIPT.parent.parent/"web/mail_alerts.py")],
+                               input=f"❌ Webauftrag fehlgeschlagen · {action} {name}", text=True,
+                               stdout=subprocess.DEVNULL, timeout=30)
+            except (OSError, subprocess.TimeoutExpired):
+                print("E-Mail-Versand fehlgeschlagen.", file=sys.stderr)
     finally:
         job["end"] = int(time.time())
         state.atomic(state.JOB, job, 0o644)
