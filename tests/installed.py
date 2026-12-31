@@ -1,4 +1,5 @@
 """Fresh disposable Ubuntu VM only. Read installer output privately via stdin."""
+import os
 import http.client
 import json
 from pathlib import Path
@@ -13,11 +14,13 @@ if __name__ != "__main__" or sys.argv[1:] != ["--disposable-vm"]:
 def report_failure(kind, error, trace):
     import traceback
     frames = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in traceback.extract_tb(trace))
-    print(f"::error::{kind.__name__} in {frames}", flush=True)
+    detail = str(error) if kind is PermissionError and str(error).startswith("Unsichere Dateirechte im Toolkit") else ""
+    print(f"::error::{kind.__name__} in {frames} {detail}", flush=True)
     sys.__excepthook__(kind, error, trace)
 
 
 sys.excepthook = report_failure
+os.umask(0o022)
 log = sys.stdin.read()
 code, = [line.split()[-1] for line in log.splitlines() if line.startswith("Einrichtungscode (")]
 root = Path("/opt/borg-toolkit")
@@ -76,13 +79,11 @@ print("Installed systemd services, login, backup and restore OK")
 
 # This VM is discarded after the test. Exercise real service restarts against
 # a private local history without giving the runner GitHub credentials.
-import os
 import shutil
 import state
 import supervise
 import toolkit
 
-os.umask(0o022)
 with tempfile.TemporaryDirectory() as work:
     repo = Path(work)/"origin"
     shutil.copytree(root, repo)

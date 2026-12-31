@@ -74,9 +74,14 @@ def prepare(path, revision, base):
     if not versions.is_ancestor(path, base, head):
         raise ValueError("Abweichende lokale Historie.")
     versions.git("checkout", "-q", "-B", "main", revision, directory=path)
+    # Newly cloned trees can inherit default directory ACLs from /opt.
+    for file in [path, *path.rglob("*")]:
+        if not file.is_symlink() and file.stat().st_mode & 0o022:
+            file.chmod(file.stat().st_mode & ~0o022)
     if not checkout:
         shutil.rmtree(path/".git")
         (path/"REVISION").write_text(revision+"\n")
+        (path/"REVISION").chmod(0o644)
 
 
 def install(revision, base):
@@ -102,7 +107,7 @@ def install(revision, base):
             for file in [path, *path.rglob("*")]:
                 info = file.lstat()
                 if file.is_symlink() or info.st_uid != os.geteuid() or info.st_mode & 0o022:
-                    raise ValueError("Unsichere Dateirechte im Toolkit.")
+                    raise PermissionError(f"Unsichere Dateirechte im Toolkit {file} uid={info.st_uid} mode={info.st_mode:o}")
         previous = dict(current=revision, revision=base, version=(ROOT/"web/VERSION").read_text().strip())
         if (store/base).exists():
             raise ValueError("Sicherungspfad bereits belegt.")
