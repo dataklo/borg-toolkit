@@ -4,20 +4,34 @@ Am einfachsten auf Debian 12/13 oder Ubuntu 24.04 mit systemd, Borg 1.2–1.x un
 
 ## 1. Toolkit installieren
 
-Übertrage das geprüfte Paket auf die neue VM. Lege auch die zugehörige Datei `borg-toolkit-v2-rc3.tar.gz.sha256` daneben. Starte im Verzeichnis beider Dateien und fahre nur bei gültiger Prüfsumme fort. Der Zielordner `/opt/borg-toolkit` soll noch nicht existieren. Prüfe vorher mit `systemctl list-timers --all`, ob generische Unit-Namen wie `backup.timer` schon belegt sind.
+### Ubuntu Minimal mit dem Ein-Datei-Installer
+
+Lade das Artefakt `borg-toolkit-ubuntu` aus dem [erfolgreichen Lauf für main](https://github.com/dataklo/borg-toolkit/actions/workflows/checks.yml?query=branch%3Amain) und entpacke es auf deinem Rechner. Kopiere die beiden Dateien auf die leere Ubuntu-VM. Dort genügt eine Zeile im Download-Verzeichnis.
 
 ```bash
-sha256sum --check borg-toolkit-v2-rc3.tar.gz.sha256
-sudo mkdir -p /opt
-sudo tar -xzf borg-toolkit-v2-rc3.tar.gz --no-same-owner -C /opt
-cd /opt/borg-toolkit
-sudo ./install.sh
-sudo ./install-web.sh
-sudo systemctl status borg-web.service borg-toolkit-runner.socket --no-pager
-sudo cat /etc/borg-toolkit/web.password
+sha256sum --check borg-toolkit-ubuntu.run.sha256 && sudo bash ./borg-toolkit-ubuntu.run
 ```
 
-Der Installer fragt optional nach Telegram, ntfy und einer NFS-Quelle. Überspringe die Felder bei Bedarf mit Enter. Bei einer frischen Installation erzeugt er automatisch eine zufällige Borg-Passphrase in `/etc/borg-toolkit/env`. Sichere den Wert von `BORG_PASSPHRASE` **vor der ersten Sicherung** im Passwortmanager und zusätzlich unabhängig vom Server. Das Webpasswort ist separat. Keine der beiden Angaben gehört in Screenshots oder Tickets.
+Der Installer prüft zuerst die VM und das Paket. Er installiert die Abhängigkeiten und prüft anschließend die HTTPS-Verbindung. Weiter mit [Webzugang einrichten](#webzugang-einrichten).
+
+### Alternative mit dem tar.gz-Paket
+
+Übertrage das geprüfte Paket auf die neue VM. Lege auch die zugehörige Datei `borg-toolkit-v2-rc4.tar.gz.sha256` daneben. Starte im Verzeichnis beider Dateien und fahre nur bei gültiger Prüfsumme fort. Der Zielordner `/opt/borg-toolkit` soll noch nicht existieren. Prüfe vorher mit `systemctl list-timers --all`, ob generische Unit-Namen wie `backup.timer` schon belegt sind.
+
+```bash
+sha256sum --check borg-toolkit-v2-rc4.tar.gz.sha256
+sudo mkdir -p /opt
+sudo tar -xzf borg-toolkit-v2-rc4.tar.gz --no-same-owner -C /opt
+cd /opt/borg-toolkit
+sudo ./install.sh --web
+sudo systemctl status borg-web.service borg-toolkit-runner.socket --no-pager
+```
+
+### Webzugang einrichten
+
+Notiere dir den SHA-256-Fingerabdruck und den **Einrichtungscode** aus der Terminalausgabe. Der Code gilt 24 Stunden und kann nur einmal verwendet werden. Bei Verlust gibt `sudo ./bin/web-access.sh reset` einen neuen Code aus und setzt das Webpasswort zurück. `sudo ./bin/web-access.sh status` zeigt den Fingerabdruck erneut an.
+
+Der Installer erzeugt eine zufällige Borg-Passphrase in `/etc/borg-toolkit/env`. Sichere `BORG_PASSPHRASE` **vor der ersten Sicherung** im Passwortmanager und unabhängig von der VM. Das Login-Passwort legst du gleich separat fest. Die Passphrase und der Einrichtungscode gehören weder in Screenshots noch in Tickets.
 
 Öffne auf deinem eigenen Rechner einen Tunnel. Ersetze den Benutzernamen und den Hostnamen.
 
@@ -25,24 +39,22 @@ Der Installer fragt optional nach Telegram, ntfy und einer NFS-Quelle. Überspri
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 ```
 
-Öffne `http://127.0.0.1:8787` und melde dich mit `borg` und dem Webpasswort an. Der Tunnel muss geöffnet bleiben. Gib Port 8787 nicht im Netz frei.
+1. Öffne **https://127.0.0.1:8787** und lasse den Tunnel offen. Gib Port 8787 nicht im Netz frei. Der Browser warnt vor dem selbst signierten Zertifikat. Vergleiche den SHA-256-Fingerabdruck mit dem aus der Installation, bevor du Zugangsdaten eingibst. Bei einer Abweichung abbrechen.
+2. Gib den Einrichtungscode ein. Wähle ein neues, einzigartiges Webpasswort mit mindestens 16 Zeichen und wiederhole es. Die Anzeige unter dem Eingabefeld gibt sofort Rückmeldung.
+3. Behalte das selbst signierte Zertifikat oder lade ein eigenes mit dem passenden privaten Schlüssel hoch. Bei einem eigenen Hostnamen zuerst die Zuordnung zum SSH-Tunnel einrichten. Beachte die [Hinweise zu PEM-Dateien, Verlängerung und Zugang](../README.md#eigene-zertifikate-und-wiederherstellung-des-zugangs). Nach einem Wechsel erneut anmelden.
+4. Wähle **Quelle einrichten**. Alle Einstellungen für die erste lokale Sicherung sind ab hier im Browser erreichbar.
+
+![Passwort festlegen und prüfen](einrichtung.png)
 
 ## 2. Quellen und Standorte
 
-1. Öffne **Standorte → Quelle einrichten**. Wähle den Quelltyp und kopiere die generierten Befehle auf die VM. Ein lokaler Quellpfad bezieht sich auf den Backup-Server. Bei SMB die Zugangsdaten ausschließlich auf dem Server hinterlegen. Ein erster Systemcheck ohne freigegebene Ziele meldet noch einen Fehler.
-2. Wähle **Standort anlegen** und gib dem Ziel eine kurze, eindeutige Kennung wie `archiv-finnland`. Nutze für jedes Ziel ein eigenes leeres Repository außerhalb der Quellverzeichnisse. Prüfe bei externen Datenträgern, dass der richtige Datenträger dauerhaft am vorgesehenen Pfad eingebunden ist.
-3. Lege Profil, Quellen und ggf. Anbieterquote fest. Eine leere Quellenauswahl bedeutet alle konfigurierten Quellen einschließlich später hinzugefügter. Ein gesetztes Häkchen bei „Räumlich getrennte Kopie“ ist deine eigene Angabe. Die Übersicht unter den Zielen zeigt pro Quelle die Zuordnungen und erfolgreichen Sicherungen. Verwende für SMB-Quellen und SMB-Ziele getrennte Freigaben.
-4. Kopiere den Freigabebefehl der Standortkarte und führe ihn auf dem Server aus. Kontrolliere die Adresse und bestätige mit der Kennung. Bei SSH den angezeigten öffentlichen Schlüssel beim Hoster hinterlegen und den Hostschlüssel vor der ersten Verbindung prüfen. Anbieternamen, Port, Pfad und SSH-Benutzer der Anleitung des Hosters entnehmen. Bei SMB zuerst `sudo /opt/borg-toolkit/bin/smb-credentials.sh KENNUNG` ausführen. Die Datei `/etc/borg-toolkit/creds/KENNUNG.cred` erhält Modus 600. Verwende getrennte Kennungen für Quelle und Ziel.
+1. Gib der Quelle eine eindeutige Kennung wie `fotos`. Wähle einen bestehenden lokalen Ordner der VM wie `/srv/fotos` oder eine SMB- bzw. NFS-Freigabe. Bei SMB Benutzer, optionale Domäne und Passwort ergänzen. Bestätige mit dem Webpasswort. Netzwerkquellen werden erst beim Zugriff eingebunden. Nutze nur vertrauenswürdige Server.
+2. Wähle **Standort anlegen** und gib dem Ziel eine eigene Kennung wie `archiv-finnland`. Nutze pro Ziel ein eigenes leeres Repository außerhalb der Quellverzeichnisse. Für lokale Verbindungen sind standardmäßig Unterordner in `/srv`, `/mnt` oder `/media` erlaubt. Der übergeordnete Ordner muss schon vorhanden sein, root gehören und vor fremden Änderungen geschützt sein. Prüfe bei externen Datenträgern, dass der richtige Datenträger dauerhaft am vorgesehenen Pfad eingebunden ist.
+3. Lege Profil, Quellen und ggf. Anbieterquote fest. Eine leere Quellenauswahl bedeutet alle konfigurierten Quellen einschließlich später hinzugefügter. Ein gesetztes Häkchen bei „Räumlich getrennte Kopie“ ist deine eigene Angabe. Verwende für SMB-Quellen und SMB-Ziele getrennte Freigaben und Kennungen.
+4. Wähle auf der Standortkarte **Standort freigeben**. Prüfe Adresse und Typ. Bei SSH den öffentlichen Schlüssel abrufen, beim Hoster hinterlegen und dessen Hostschlüssel vor der ersten Verbindung prüfen. Bei SMB die Zugangsdaten der Zielfreigabe eingeben. Bestätige mit deinem Webpasswort und wähle **Repository erstellen**. Bei aktiviertem Zeitplan kann das Ziel ab dem nächsten Termin gesichert werden.
 5. Lege den exportierten Repo-Schlüssel aus `/var/lib/borg-toolkit/keys/KENNUNG.key` sicher außerhalb der VM ab. Wiederhole die Schritte für jedes Ziel und aktualisiere die Übersicht.
 
-Beispiel für eine lokale Quelle und die Freigabe eines bereits im Browser angelegten Standorts
-
-```bash
-sudo /opt/borg-toolkit/bin/sourcectl.sh add-local dokumente /srv/dokumente
-sudo /opt/borg-toolkit/bin/activate.sh archiv-finnland
-```
-
-Neue Zieladressen erfordern diese einmalige Freigabe, damit ein Zugriff auf das Dashboard allein keine Sicherungen auf einen fremden Server umleiten kann. Der Webdienst hat keinen Zugriff auf die Borg-Passphrase oder die privaten SSH-Schlüssel. Profile sind danach im Browser veränderbar. Zum Wechsel der Zieladresse einen neuen Standort anlegen und den alten pausieren.
+`--web` erteilt dem Webadministrator das Recht, neue Verbindungen freizugeben. Ohne diese Option bleiben die Freigabebefehle für die VM verfügbar. Für das experimentelle rclone-Ziel ist weiterhin eine Einrichtung auf dem Server nötig. Der Webdienst hat keinen Zugriff auf die Borg-Passphrase oder die privaten SSH-Schlüssel. Zum Ändern der Zieladresse einen neuen Standort anlegen und den alten pausieren.
 
 ## 3. Ein Beispiel für mehrere Kopien
 

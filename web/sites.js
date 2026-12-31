@@ -65,6 +65,7 @@ function siteBox(name) {
       <small>Zuletzt neu gespeichert · ${bytes(latest?.added)}</small>
       <small>${info.queued?"Nachlauf vorgemerkt":info.skipped?"Überlappenden Termin verworfen":""}</small>
       <small>${reachLabel("repo",name)} · ${s.restoreTest==="off"?"Test aus":testLabel(name)}</small>`:
+      draft && data.webSetup && s.kind!=="s3"?`<small>${esc(s.address)}</small><button class="primary" data-activate="${esc(name)}">Standort freigeben</button>`:
       draft?`<small>Einmal auf dem Server freischalten</small>${s.kind==="smb"?siteCommand("sudo /opt/borg-toolkit/bin/smb-credentials.sh "+name):""}${siteCommand("sudo /opt/borg-toolkit/bin/activate.sh "+name)}`:
       "<small>Die Serverkonfiguration für dieses Ziel fehlt.</small>"}
     </div>
@@ -120,6 +121,7 @@ function sitesPage() {
     delete updated.sites[b.dataset.discard];
     await submitSites("/api/sites",{settings:updated});
   });
+  $("content").querySelectorAll("[data-activate]").forEach(b=>b.onclick=()=>activateSite(b.dataset.activate));
   $("sourceHelp").onclick=sourceHelp;
   $("export").onclick=exportSites;
   $("import").onclick=()=>$("file").click();
@@ -129,6 +131,7 @@ function openEditor(title, body) {
   const modal=$("editor");
   modal.innerHTML=`<div class="card-head"><h2 id="editorTitle">${title}</h2><button id="cancelEdit" aria-label="Schließen">${icon("close")}</button></div>
     ${body}<div id="siteError" role="alert" hidden></div>`;
+  modal.onclose=()=>{if (!modal.open) modal.querySelectorAll('input[type="password"]').forEach(input=>input.value="");};
   $("cancelEdit").onclick=()=>modal.close();
   modal.showModal();
 }
@@ -214,7 +217,7 @@ function editSite(name="",clone=false,pane="target") {
     </div>
     <div class="edit-section" data-section="sources"><h3>Quellen</h3>
       <label class="tick"><input id="allSources" type="checkbox" ${s.sources.length?"":"checked"}> Alle konfigurierten Quellen, auch zukünftige</label>
-      <div id="sourceList">${sourceNames.map(id=>`<label class="tick"><input type="checkbox" value="${esc(id)}" ${s.sources.includes(id)?"checked":""}>${esc(id)}${data.sources?.includes(id)?"":" (fehlt)"}</label>`).join("")||"Zuerst eine Quelle auf dem Server anlegen."}</div>
+      <div id="sourceList">${sourceNames.map(id=>`<label class="tick"><input type="checkbox" value="${esc(id)}" ${s.sources.includes(id)?"checked":""}>${esc(id)}${data.sources?.includes(id)?"":" (fehlt)"}</label>`).join("")||"Zuerst eine Quelle anlegen."}</div>
       <label>Ausschlüsse für dieses Ziel<textarea rows="5" id="excludes" placeholder="*.tmp&#10;Cache&#10;Downloads/*.iso">${esc(s.excludes.join("\n"))}</textarea></label>
       <small>Ein Muster je Zeile, maximal 64. Gilt unter allen Quellpfaden zusätzlich zu den Serverfiltern. * steht für beliebige Zeichen im Namen, ? für ein Zeichen. Ordnernamen schließen auch Unterordner aus.</small>
     </div>
@@ -245,7 +248,7 @@ function editSite(name="",clone=false,pane="target") {
   function connection() {
     const kind=$("kind").value;
     $("address").placeholder=addresses[kind][0];
-    $("addressHelp").textContent=addresses[kind][1];
+    $("addressHelp").textContent=data.webSetup && kind==="local"?localHint:addresses[kind][1];
     $("address").required=kind!=="native";
     $("addrLabel").hidden=kind==="native";
     $("rateLabel").hidden=!["ssh","native"].includes(kind);
@@ -344,7 +347,7 @@ async function submitSites(url,body) {
     await siteRequest(url,body);
     $("editor").close();
     await refresh();
-    toast("Standorte gespeichert. Neue Ziele auf dem Server freigeben.");
+    toast(data.webSetup?"Gespeichert. Gib neue Ziele auf der Standortkarte frei.":"Standorte gespeichert. Neue Ziele auf dem Server freigeben.");
   } catch (e) { siteError(e.message); }
 }
 async function exportSites() {
@@ -389,16 +392,20 @@ async function importSites(event) {
 }
 function sourceHelp() {
   openEditor("Quelle einrichten",`<form id="sourceForm" class="edit-section">
-    <p>Erstelle den Befehl für deinen Backup-Server. Er wird hier nur angezeigt. Zugangsdaten bleiben auf dem Server.</p>
+    <p>${data.webSetup?"Die Quelle wird auf dem Backup-Server angelegt. Ziele mit der Auswahl „Alle Quellen“ sichern sie beim nächsten Lauf mit.":"Erstelle den Befehl für deinen Backup-Server. Er wird hier nur angezeigt. Zugangsdaten bleiben auf dem Server."}</p>
     <div class="edit-row"><label>Kennung<input required id="sourceName" maxlength="96" placeholder="fotos"></label>
       <label>Typ<select id="sourceKind"><option value="local">Lokaler Ordner</option><option value="nfs">NFS</option><option value="smb">SMB</option></select></label></div>
     <label>Quellpfad<input required id="sourcePath" placeholder="/srv/fotos"></label>
-    <button class="primary">Befehle anzeigen</button>
+    ${data.webSetup?`<div id="sourceAuth"></div>${confirmPassword}`:""}
+    <button class="primary">${data.webSetup?"Quelle hinzufügen":"Befehle anzeigen"}</button>
     <div id="sourceCommands"></div></form>`);
   $("sourceKind").onchange=()=>{
     $("sourcePath").placeholder={local:"/srv/fotos",smb:"//nas/fotos",nfs:"nas:/export/fotos"}[$("sourceKind").value];
     $("sourcePath").value="";
+    const kind=$("sourceKind").value;
+    if (data.webSetup) $("sourceAuth").innerHTML=kind==="smb"?smbFields():`<small>${kind==="local"?localHint:"NFS wird nur lesbar eingebunden."}</small>`;
   };
+  $("sourceKind").onchange();
   $("sourceForm").oninput=()=>{ $("sourceCommands").textContent=""; $("siteError").hidden=true; };
   $("sourceForm").onsubmit=e=>{
     e.preventDefault();
@@ -406,10 +413,50 @@ function sourceHelp() {
     const valid={local:/^\/[\w ./-]+$/,nfs:/^[\w.-]+:\/[\w./-]+$/,smb:/^\/\/[\w.-]+\/[\p{L}\p{N}_ .$-]+$/u};
     if (!/^[\w][\w.-]{0,95}$/.test(id)||id==="__proto__"||!valid[kind].test(path)||path.split("/").includes(".."))
       return siteError("Kennung und Pfad prüfen. Beispiel für den Pfad: "+$("sourcePath").placeholder);
+    if (data.webSetup) return runJob({action:"sourceAdd",name:id,kind,address:path,...approval()},
+      ()=>toast("Quelle angelegt. Wähle jetzt den Standort für deine Sicherung."));
     const verb={local:"add-local",smb:"add",nfs:"add-nfs"}[kind];
     const command="sudo /opt/borg-toolkit/bin/sourcectl.sh "+verb+" "+id+" '"+path+"'"+(kind!=="local"?" /mnt/src/"+id:"");
     $("sourceCommands").innerHTML=(kind==="smb"?siteCommand("sudo /opt/borg-toolkit/bin/smb-credentials.sh "+id):"")+
       siteCommand(command)+siteCommand("sudo /opt/borg-toolkit/bin/doctor.sh")+
       "<small>Danach die Ansicht aktualisieren. Beim ersten Systemcheck fehlen eventuell noch Ziele.</small>";
+  };
+}
+
+const localHint="Unterordner auf der VM, standardmäßig in /srv, /media oder /mnt. Die übergeordneten Ordner müssen vorhanden und gegen fremde Änderungen geschützt sein. Für Ziele einen neuen oder leeren Ordner wählen.";
+const confirmPassword='<label>Mit dem Webpasswort bestätigen<input id="approvePassword" type="password" autocomplete="current-password" maxlength="128" required></label>';
+function smbFields(retry=false) {
+  const required=retry?"":"required";
+  return `<small>${retry?"Bei bereits gespeicherten SMB-Zugangsdaten alle drei Felder leer lassen.":"Verwende eine eigene Kennung pro Freigabe. Die Zugangsdaten werden auf der VM gespeichert."}</small>
+    <div class="edit-row"><label>SMB-Benutzer<input id="smbUser" maxlength="256" autocomplete="off" ${required}></label>
+    <label>Domäne (optional)<input id="smbDomain" maxlength="256" autocomplete="off"></label></div>
+    <label>SMB-Passwort<input type="password" maxlength="256" id="smbPassword" autocomplete="off" ${required}></label>`;
+}
+function approval() {
+  const values={current:$("approvePassword").value};
+  if ($("smbUser") && ($("smbUser").value||$("smbDomain").value||$("smbPassword").value)) {
+    values.smb={user:$("smbUser").value,domain:$("smbDomain").value,password:$("smbPassword").value};
+  }
+  return values;
+}
+function activateSite(name,publicKey="") {
+  const {kind,address,append}=siteProfile(name);
+  const target={name,kind,address,append};
+  const getKey=kind==="ssh" && !publicKey;
+  openEditor("Standort freigeben",`<form id="approveSite" class="edit-section">
+    <h3>${esc(name)} · ${siteKinds[kind]}</h3>
+    <code>${esc(address)}</code>
+    ${kind==="local"?`<small>${localHint}</small>`:""}
+    ${kind==="smb"?smbFields(data.inventory?.[name]?.pending):""}
+    ${kind==="ssh"?`<p>Hinterlege den öffentlichen Schlüssel beim Hoster und prüfe dessen SSH-Hostschlüssel vor der Freigabe. Die erste unbekannte Hostkennung wird automatisch gespeichert.</p>
+      ${publicKey?siteCommand(publicKey):""}`:""}
+    ${getKey?"":`<p>Prüfe die Adresse. Das Toolkit erstellt dort ein neues verschlüsseltes Repository${append?" im Append-only-Modus":""}. Bei laufender Automatik kann das Ziel ab dem nächsten Termin gesichert werden.</p>`}
+    ${confirmPassword}
+    <button class="primary">${getKey?"Öffentlichen Schlüssel abrufen":"Repository erstellen"}</button>
+  </form>`);
+  $("approveSite").onsubmit=e=>{
+    e.preventDefault();
+    runJob({action:getKey?"sshKey":"targetAdd",...target,...approval()},
+      job=>getKey?activateSite(name,job.publicKey):toast("Standort aktiv. Sichere den Repository-Schlüssel separat und teste einen Restore."));
   };
 }

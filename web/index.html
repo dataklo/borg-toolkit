@@ -39,10 +39,13 @@
     <h1 id="title">Backup-Übersicht</h1>
     <div class="sync">
       <button class="primary" id="startBackup" hidden>Backup starten</button>
+      <a class="outline" href="/access" data-icon="settings" title="Passwort und HTTPS">Zugang</a>
+      <button class="outline" type="button" id="logout" title="Abmelden">Abmelden</button>
       <span id="time"></span>
       <button class="outline" type="button" id="refresh" data-icon="refresh" title="Aktualisieren"><span>Aktualisieren</span></button>
     </div>
   </div>
+  <a id="certificateWarning" role="alert" href="/access" hidden></a>
   <div id="jobStatus" hidden></div>
   <div id="warning" role="alert" hidden></div>
   <div id="content">Status wird geladen …</div>

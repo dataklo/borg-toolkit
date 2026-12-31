@@ -6,6 +6,35 @@ Verschlüsselte Backups mit Borg 1.x für einen Linux-Server. Das Toolkit sicher
 
 **[Wartungsliste im Borg-Toolkit-Repo](maintenance/TODO.md)** · Die externe Ausfallüberwachung ist für einen späteren Schritt vorgesehen.
 
+## Ubuntu Minimal mit einem Skript installieren
+
+Auf einer **frischen Ubuntu-Server-VM mit systemd** genügt die Datei `borg-toolkit-ubuntu.run`. Empfohlen wird **Ubuntu 24.04 LTS**. Das Skript enthält das Toolkit einschließlich Weboberfläche und erfordert auf der VM keinen GitHub-Zugang. Es lädt die Abhängigkeiten über APT und aktiviert bei fehlendem BorgBackup bei Bedarf Ubuntu Universe. Ein SSH-Zugang zur VM und Internet für APT werden vorausgesetzt.
+
+1. Lade im privaten Repository den [erfolgreichen Lauf für main](https://github.com/dataklo/borg-toolkit/actions/workflows/checks.yml?query=branch%3Amain) und dort das Artefakt **borg-toolkit-ubuntu** herunter. Entpacke das ZIP auf deinem Rechner. Übertrage `borg-toolkit-ubuntu.run` und `borg-toolkit-ubuntu.run.sha256` auf die VM.
+2. Führe im Verzeichnis der beiden Dateien diese Zeile aus.
+
+```bash
+sha256sum --check borg-toolkit-ubuntu.run.sha256 && sudo bash ./borg-toolkit-ubuntu.run
+```
+
+3. Notiere einmaligen Einrichtungscode und SHA-256-Fingerabdruck. Öffne auf deinem Rechner den Tunnel mit deinem SSH-Zugang.
+
+```bash
+ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
+```
+
+4. Öffne **https://127.0.0.1:8787** und vergleiche zuerst den Zertifikatsfingerabdruck. Lege das Webpasswort fest und behalte das automatisch erzeugte Zertifikat oder lade ein eigenes hoch. Folge der [Anleitung bis zum ersten getesteten Restore](docs/NEUSTART.md).
+
+Der Installer prüft das Paket, schützt bestehende Installationsverzeichnisse und gleichnamige systemd-Units, installiert nach `/opt/borg-toolkit` und prüft den HTTPS-Zugriff. Die Sicherungstimer bleiben zunächst aus. Bei einem abgebrochenen Lauf nach dem Kopieren zuerst den Fehler beheben und dann aus `/opt/borg-toolkit` mit `sudo ./install.sh --web` fortfahren. Ohne Änderungen an der VM lässt sich die eingebettete Prüfsumme über `bash ./borg-toolkit-ubuntu.run --verify` prüfen.
+
+**Bereits geklontes Repository** – Befindet sich der vollständige Checkout außerhalb von `/opt/borg-toolkit` auf der frischen VM, genügt im Repo `sudo bash ./install-ubuntu.sh`. Liegt er bereits unter `/opt/borg-toolkit`, starte dort `sudo ./install.sh --web`. Für bestehende Installationen ist der Ein-Datei-Installer gesperrt.
+
+## Neu in 2.0.0-rc.4
+
+Die Weboberfläche ist ausschließlich per HTTPS erreichbar. Bei der Ersteinrichtung kannst du die Passwortstärke prüfen, das Zertifikat auswählen und neue Quellen und Ziele im Browser freigeben.
+
+![Der erste Schritt prüft das neue Webpasswort](docs/einrichtung.png)
+
 ## Betrieb und Überwachung
 
 ![Endpunkte, Wiederherstellungstests und Versionsstand mit Beispieldaten](docs/systemcheck.png)
@@ -20,7 +49,7 @@ Im Standortdialog lässt sich der automatische Test aktivieren. Voreingestellt i
 
 ![Einstellungen für Checkpoints und sichere Wiederherstellung](docs/testsettings.png)
 
-### Updates in 2.0.0-rc.3
+### Toolkit- und Systemupdates
 
 **Borg Toolkit** prüft unter **Systemcheck → Nach Updates suchen** die Version in `web/VERSION` und den Git-Stand auf `main`. Ein Git-Checkout verwendet seinen HEAD, eine Paketinstallation die beigefügte `REVISION`. Die Versionsprüfung unterscheidet Vorabversionen wie `rc.3` und `rc.10` und erkennt eine spätere stabile Version. Sie verwendet ein temporäres Git-Repository und führt keinen heruntergeladenen Code aus. Unter **Einstellungen** ist eine tägliche Prüfung voreingestellt. 0 schaltet sie aus.
 
@@ -51,7 +80,8 @@ sudo /opt/borg-toolkit/update.sh --install-packages system
 ![Standorte mit drei unterschiedlichen Profilen und Quellzuordnungen](docs/standorte.png)
 
 - Unter **Standorte** lassen sich Ziele anlegen, duplizieren, pausieren und bearbeiten. Pro Ziel wählst du Quellen, Zeitplan, Kompression, Blockgröße für die Deduplizierung, Aufbewahrung, SSH-Upload-Limit, Kapazität und Wiederholungsversuche.
-- Sichere neue Ziele einmal mit `sudo /opt/borg-toolkit/bin/activate.sh NAME` ab. Kontrolliere die Adresse und bestätige mit dem Namen. Das initialisiert ein verschlüsseltes Repository und exportiert seinen Schlüssel. Der Webdienst selbst erhält keinen SSH-Schlüssel. Für Quellen gibt es einen Befehlsassistenten.
+- Nach `install.sh --web` kannst du in **Quelle einrichten** lokale Verzeichnisse, SMB und NFS hinzufügen. Wähle auf der Zielkarte **Standort freigeben** für lokale, SMB-, NFS- und SSH-Ziele. Bestätige jede neue Verbindung mit dem Webpasswort. Beim SSH-Ziel zuerst den angezeigten öffentlichen Schlüssel beim Anbieter hinterlegen. Der private SSH-Schlüssel bleibt auf dem Server. Der lokale Auftragsdienst erstellt das verschlüsselte Repository und exportiert dessen Schlüssel.
+- Ohne Webfreigabe und für das experimentelle rclone-Ziel bleibt die einmalige Freigabe mit `sudo /opt/borg-toolkit/bin/activate.sh NAME` möglich. Bei SSH den Hostschlüssel vor der ersten Verbindung prüfen.
 - **Exportieren** und **Importieren** nutzen ein versioniertes JSON mit Webeinstellungen sowie Standortprofilen. Der Import zeigt eine Vorschau. Gleichnamige Profile werden aktualisiert, andere bleiben erhalten. Die Zieladresse und der Nur-Anhängen-Modus freigegebener Ziele sind gesperrt. Quellpfade, Zugangsdaten, private Schlüssel und Hooks bleiben im separaten [Notfallarchiv](#notfallarchiv).
 - Der Standortdialog bietet Vorlagen für schnelle tägliche Sicherungen, ein Wochenprofil und ein kompaktes Monatsarchiv. Unter **Einstellungen** wird die Standardkompression für Ziele ohne eigenen Wert festgelegt.
 - Borg dedupliziert immer pro Repository. Die mittlere Größe der Datenblöcke lässt sich auf ca. 2 MiB (Standard), 512 KiB oder 128 KiB einstellen. Feinere Blöcke können bei kleinen Änderungen helfen und erhöhen den Bedarf an RAM und Metadaten. Ein Wechsel kann zunächst zusätzlichen Platz kosten.
@@ -73,22 +103,55 @@ Das optionale deutschsprachige Dashboard zeigt laufende Sicherungen, die letzte 
 
 ![Beispielansicht des Dashboards mit Testdaten](docs/dashboard.png)
 
-Installation auf dem Runner nach `install.sh` mit Standardpfaden und systemd ab Version 247
+### Installation und Anmeldung
+
+Für eine neue VM mit systemd ab 247 die [Schritt-für-Schritt-Anleitung](docs/NEUSTART.md) verwenden. Der Installer mit `--web` überspringt die optionalen Terminalfragen und erlaubt neue Verbindungen im Browser. Er zeigt einen **einmaligen Einrichtungscode** und den SHA-256-Fingerabdruck des Zertifikats an. Bewahre beides für die erste Anmeldung auf.
 
 ```bash
 cd /opt/borg-toolkit
-sudo ./install-web.sh
-sudo systemctl status borg-web.service
-sudo cat /etc/borg-toolkit/web.password
+sudo ./install.sh --web
+sudo systemctl status borg-web.service borg-toolkit-runner.socket --no-pager
 ```
 
-Das zufällig erzeugte Passwort nur lokal ablesen. Der Webdienst lauscht ausschließlich auf 127.0.0.1, Port 8787. Für Zugriff vom eigenen Rechner nutze einen SSH-Tunnel und ersetze `admin@backup-server` durch deinen SSH-Zugang.
+Auf dem eigenen Rechner den SSH-Tunnel öffnen und offen lassen. Ersetze `admin@backup-server` durch deinen SSH-Zugang. Die Weboberfläche lauscht nur auf `127.0.0.1:8787`. Gib den Port nicht im Netz frei.
 
 ```bash
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 ```
 
-Öffne im Browser `http://127.0.0.1:8787` und melde dich mit Benutzer `borg` und dem Webpasswort an. Den Port nicht ins Netz freigeben. HTTP Basic benötigt den geschützten Tunnel. Zum Passwortwechsel die Datei als root durch ein neues zufälliges ASCII-Passwort mit mindestens 16 Zeichen ersetzen, Rechte 600 beibehalten und `borg-web.service` neu starten.
+1. Öffne **https://127.0.0.1:8787**. Der Dienst akzeptiert ausschließlich TLS ab 1.2. Bei der Browserwarnung zuerst den SHA-256-Fingerabdruck mit der Installationsausgabe vergleichen. Bei Abweichung abbrechen.
+2. Gib den Einrichtungscode innerhalb von 24 Stunden ein und lege das Webpasswort fest. Die Prüfung läuft beim Tippen lokal und beim Speichern erneut auf dem Server. Verwende 16 bis 128 Zeichen und mindestens acht verschiedene Zeichen. Unter 22 Zeichen sind drei Zeichentypen nötig. Einfache Wiederholungen und häufige Muster werden abgewiesen. Ein Passwortmanager oder eine lange, einzigartige Passphrase ist empfehlenswert.
+3. Behalte das Zertifikat oder lade ein eigenes hoch. Unter **Zugang** kannst du das Zertifikat und dein Passwort später jederzeit ändern.
+
+![Auswahl zwischen vorhandenem und eigenem Zertifikat](docs/zertifikat.png)
+
+Das Webpasswort wird als gesalzener scrypt-Hash gespeichert. Fünf Fehlversuche innerhalb einer Minute lösen eine Anmeldepause aus. Sitzungscookies sind als `Secure`, `HttpOnly` und `SameSite=Strict` markiert. Nach 30 Minuten Inaktivität oder spätestens zwölf Stunden ist eine erneute Anmeldung erforderlich. Automatische Statusabfragen verlängern die Sitzung nicht. Die Borg-Passphrase zur Archivverschlüsselung bleibt separat.
+
+### Eigene Zertifikate und Wiederherstellung des Zugangs
+
+Das selbst signierte Zertifikat gilt für ein Jahr. Bei einem eigenen Zertifikat unter **Zugang → Eigenes Zertifikat verwenden** den Hostnamen, die PEM-Kette mit Serverzertifikat zuerst und den passenden unverschlüsselten privaten PEM-Schlüssel angeben. Der Hostname muss im Zertifikat als SAN enthalten sein und auf deinem Rechner zum Tunnel führen, etwa über `127.0.0.1 backup.example.org` in der lokalen Hosts-Datei. Danach `https://backup.example.org:8787` verwenden. Der Dienst prüft Zeitraum und Namen des Serverzertifikats sowie das Schlüsselpaar. Der Browser prüft die Vertrauenskette. Nach dem Wechsel neu anmelden.
+
+Das Dashboard weist 30 Tage vor Ablauf auf die Erneuerung hin. Ein hochgeladenes oder lokal eingespieltes Zertifikat wird als private Kopie gespeichert. Nach jeder Erneuerung erneut einspielen, z. B. aus einem lokalen ACME-Deploy-Hook. Ein fehlendes, ungültiges oder abgelaufenes Zertifikat verhindert den Dienststart. Folgende Befehle sind unabhängig voneinander auf der VM nutzbar.
+
+```bash
+cd /opt/borg-toolkit
+# Aktiven Host und Fingerabdruck prüfen
+sudo ./bin/web-access.sh status
+# Vorhandenes Zertifikat und Schlüssel direkt auf der VM übernehmen
+sudo ./bin/web-access.sh certificate backup.example.org /pfad/fullchain.pem /pfad/privkey.pem
+# Bei Bedarf neues selbst signiertes Zertifikat erzeugen
+sudo ./bin/web-access.sh self-signed
+# Bei vergessenem Passwort oder abgelaufenem Code den Webzugang zurücksetzen
+sudo ./bin/web-access.sh reset
+```
+
+`reset` beendet alle Sitzungen und gibt einen neuen Einmalcode aus. Die Backup-Konfiguration bleibt erhalten. Bei einem Upgrade von RC3 wird das bisherige Passwort aus `/etc/borg-toolkit/web.password` einmalig als Einrichtungscode übernommen. Nach der Einrichtung ist die alte Klartextdatei überflüssig. Passwort-Hash und TLS-Material liegen unter `/var/lib/borg-toolkit-web/private`. Sie sind von Profil- und Notfallexporten ausgenommen.
+
+### Rechte des Webzugangs
+
+`--web` erlaubt dem Administrator, neue Sicherungsziele und Quellen auf der VM einzurichten. Damit können Daten an einen neuen Speicher geschickt werden. Der lokale Dienst prüft für jeden solchen Auftrag die root-verwaltete Datei `/etc/borg-toolkit/web-setup.enabled`. Jede Zeile benennt ein erlaubtes Basisverzeichnis für lokale Unterordner, standardmäßig `/srv`, `/mnt` und `/media`. Systemverzeichnisse, symbolische Verweise und die verwalteten Mounts unter `/mnt/src` und `/mnt/repo` sind dafür ungeeignet. Verwende vertrauenswürdige, von root geschützte Basisverzeichnisse.
+
+Wer neue Verbindungen nur auf der VM freigeben möchte, kann auf einer frischen Installation `sudo ./install.sh` und danach `sudo ./install-web.sh` ohne `--web` verwenden. Vorhandene Installationen erhalten beim normalen Update keine zusätzlichen Freigaberechte. Um delegierte Rechte zurückzunehmen, benenne `web-setup.enabled` auf der VM um und führe `sudo ./install-web.sh` für die Aktualisierung der Ansicht aus.
 
 - Mit **Backup starten** wählst du alle aktiven Ziele oder ein einzelnes Ziel. Ein explizit gewähltes Ziel darf auch pausiert sein. Manuelle Webläufe ignorieren den Zeitplan und bereinigen keine Archive.
 - **Systemcheck** führt auf Wunsch die Zielprüfung, den Restore-Test oder die Integritätsprüfung aus. Umfangreiche Prüfungen blockieren währenddessen weitere Jobs.
@@ -125,7 +188,7 @@ sudo journalctl -u backup.service -n 100 --no-pager
 
 ## SMB als Quelle und Ziel
 
-Unter **Standorte → Quelle einrichten** bzw. **Standort anlegen** den Typ SMB und eine Freigabe wie `//nas/Team Daten` auswählen. Eine Kennung pro Verbindung verwenden. Für jede Kennung `sudo /opt/borg-toolkit/bin/smb-credentials.sh KENNUNG` ausführen. Das Passwort wird verdeckt eingelesen. Vorhandene Zugangsdaten bei Bedarf über `sudoedit /etc/borg-toolkit/creds/KENNUNG.cred` aktualisieren. Die Datei muss root gehören und Modus 600 oder 400 haben. Quellen werden standardmäßig nur lesbar eingebunden. Für ein Webziel verwendet das Toolkit ein eigenes Unterverzeichnis auf der Freigabe. Bereits eingebundene Freigaben werden auf Typ und Namen geprüft.
+Unter **Standorte → Quelle einrichten** bzw. **Standort anlegen** den Typ SMB und eine Freigabe wie `//nas/Team Daten` auswählen. Eine Kennung pro Verbindung verwenden. Mit Webfreigabe gibst du Benutzer, optionale Domäne und Passwort direkt im geschützten Formular ein. Ohne Webfreigabe für jede Kennung `sudo /opt/borg-toolkit/bin/smb-credentials.sh KENNUNG` ausführen. Vorhandene Zugangsdaten bei Bedarf über `sudoedit /etc/borg-toolkit/creds/KENNUNG.cred` aktualisieren. Die Datei muss root gehören und Modus 600 oder 400 haben. Quellen werden standardmäßig nur lesbar eingebunden. Für ein Webziel verwendet das Toolkit ein eigenes Unterverzeichnis auf der Freigabe. Bereits eingebundene Freigaben werden auf Typ und Namen geprüft.
 
 Ein Webprofil kann die Bereinigung mit **Löschschutz** aussetzen. Für neue Ziele lässt sich zusätzlich Borg Append-only bei der Einrichtung aktivieren. Auch das administrative SMB-Purge verweigert bei diesen Schutzregeln das Löschen. Ein Borg-Repository braucht Lesezugriff und funktionierende Dateisperren. Ein rein schreibbarer Upload-Ordner ist ungeeignet. Gegen Administratorzugriff oder kompromittierte Anmeldedaten helfen zusätzliche serverseitige unveränderliche Snapshots, ein eingeschränkter Borg-Host und getrennte Offline-Kopien.
 
@@ -140,7 +203,7 @@ Ein Webprofil kann die Bereinigung mit **Löschschutz** aussetzen. Für neue Zie
 - curl (Telegram)
 - openssh-client (SSH-Repos)
 
-Installation über: `sudo ./install.sh` (installiert auch nfs-common). Der Installer kann jetzt optional Telegram-Benachrichtigungen einrichten und eine Standard-NFS-Quelle auf `/mnt/daten` erstellen.
+`sudo ./install.sh --web` installiert auch `python3-cryptography` für HTTPS. Ohne `--web` fragt der Installer optional Telegram, ntfy und eine Standard-NFS-Quelle auf `/mnt/daten` ab.
 
 ---
 
@@ -625,6 +688,16 @@ Ja: Damit kannst du dir einen eigenen Borg-Repo-Server auf einem frischen Ubuntu
 
 ## Entwicklung und Tests
 
+Zum Erzeugen des eigenständigen Installers im geprüften Git-Checkout mit sauberem Arbeitsverzeichnis
+
+```bash
+./bin/package.sh /tmp/borg-toolkit.tar.gz
+./bin/build-installer.sh /tmp/borg-toolkit.tar.gz /tmp/borg-toolkit-ubuntu.run
+bash /tmp/borg-toolkit-ubuntu.run --verify
+```
+
+Der CI-Job `installer` installiert auf einer frischen Ubuntu-24.04-VM, prüft die Ablehnung einer zweiten Installation und testet Anmeldung, Backup und Restore mit den echten Diensten. Das Artefakt enthält ausschließlich das Paket und die Prüfsumme. Die folgenden Tests benötigen Borg 1.x, Python mit `cryptography`, Node.js und ShellCheck.
+
 ```bash
 python3 -m unittest discover -s tests
 for file in web/*.js; do node --check "$file"; done
@@ -635,6 +708,8 @@ unshare -Ur bash tests/sites.sh
 unshare -Ur bash tests/reliability.sh
 unshare -Ur bash tests/safeguards.sh
 ```
+
+Die Zugangstests mit `python3-cryptography` starten echte HTTPS-Verbindungen, prüfen die Passwortregeln und wechseln zwischen einem selbst signierten und einem von einer temporären Test-CA ausgestellten Zertifikat. `tests/sites.sh --setup` prüft mit Borg die Ersteinrichtung über die Web-API bis zum Restore.
 
 Die Pakettests verwenden einen lokalen APT-Testkatalog und simulieren Installationen. Sie ändern keine installierten Programme. Der Versionsvergleich läuft gegen ein temporäres Git-Repository.
 

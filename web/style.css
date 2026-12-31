@@ -427,3 +427,19 @@ progress.critical {accent-color:#db4d4d}
   .package-body {padding:16px}
   .package-option {padding:12px}
 }
+
+.sync {flex-wrap:wrap;gap:10px}
+@media(max-width:980px) {
+  .heading {flex-wrap:wrap;gap:12px}
+  .sync {margin-left:0}
+}
+@media(max-width:700px) {
+  .sync .outline,.sync .primary {font-size:12px;padding:8px 10px}
+  .sync {gap:6px}
+}
+
+#sourceAuth {display:grid;gap:12px;min-width:0}
+#approveSite, #sourceForm {grid-template-columns:minmax(0,1fr)}
+#approveSite code, .site-status small {overflow-wrap:anywhere}
+.site-status [data-activate] {margin-top:10px;width:100%}
+#certificateWarning:not([hidden]) {display:block;margin-bottom:16px;padding:12px 16px;border-radius:10px;background:#fff2cf;color:#88420a}

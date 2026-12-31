@@ -1,17 +1,15 @@
 """Run with python3 -m unittest discover -s tests."""
-import base64
 import http.client
 import json
 from pathlib import Path
-import secrets
 import sys
 import tempfile
-import threading
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web"))
 import server
+import web_client
 import state
 import targets
 
@@ -24,18 +22,16 @@ class DashboardTests(unittest.TestCase):
         patched = patch.multiple(state, STATE=root, JOB=root / "job", JOURNAL=root / "journal", PREFS=root / "settings")
         patched.start()
         self.addCleanup(patched.stop)
-        password = secrets.token_urlsafe(27)
-        self.auth = "Basic " + base64.b64encode(("borg:" + password).encode()).decode()
-        self.server = server.create_server(0, password)
+        self.server, code, self.context = web_client.start(root / "private")
         self.addCleanup(self.server.server_close)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
         self.host = "127.0.0.1:" + str(self.server.server_port)
+        self.password, self.auth = web_client.setup(self.host, self.context, code)
 
     def call(self, path="/api/status", body=None, **headers):
-        conn = http.client.HTTPConnection(self.host, timeout=3)
-        default = {"Authorization": self.auth, "Content-Type": "application/json",
-                   "Origin": "http://" + self.host, "X-Borg-Toolkit": "1"}
+        conn = http.client.HTTPSConnection(self.host, timeout=3, context=self.context)
+        default = {"Cookie": self.auth, "Content-Type": "application/json",
+                   "Origin": "https://" + self.host, "X-Borg-Toolkit": "1"}
         conn.request("GET" if body is None else "POST", path,
                      None if body is None else json.dumps(body), {**default, **headers})
         response = conn.getresponse()
@@ -44,7 +40,7 @@ class DashboardTests(unittest.TestCase):
         return response.status, raw
 
     def test_auth_and_paths(self):
-        self.assertEqual(self.call("/", Authorization="")[0], 401)
+        self.assertEqual(self.call("/", Cookie="")[0], 200)
         self.assertEqual(self.call(Host="example.org")[0], 403)
         for path in ["/../env", "/server.py", "/settings.json"]:
             self.assertEqual(self.call(path)[0], 404)
@@ -82,7 +78,7 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(state.PREFS.exists())
         self.assertEqual(self.call("/api/import",dict(body, confirm=True))[0], 200)
         self.assertEqual(json.loads(self.call("/api/export")[1]), doc)
-        self.assertEqual(self.call("/api/export", Authorization="")[0], 401)
+        self.assertEqual(self.call("/api/export", Cookie="")[0], 401)
         self.assertEqual(self.call("/api/import",body)[0], 409)
         self.assertEqual(self.call("/api/action", {"action":"backup"}, Origin="http://bad.local")[0], 403)
         self.assertEqual(self.call("/api/action", {"action":"shell"})[0], 400)

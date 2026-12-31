@@ -13,3 +13,13 @@ hooks/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Web access secrets and TLS key material
+account.json
+tls.json
+*.pem
+*.key
+
+# Generated installers
+*.run
+*.run.sha256

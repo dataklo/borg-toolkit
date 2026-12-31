@@ -1,6 +1,7 @@
 "use strict";
 
-const jobNames={preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
+const jobNames={sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
+  preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
   dryrun:"Probewiederherstellung",doctor:"Systemcheck",verify:"Datenintegrität",smoke:"Restore-Test",
   packages:"Paketprüfung",applyPackages:"Paketinstallation",
   monitor:"Endpunkte prüfen",updates:"Versionsprüfung",safetest:"Restore-Stichprobe",
@@ -24,6 +25,8 @@ async function runJob(payload, complete) {
   try {
     const response=await fetch("/api/action",{method:"POST",
       headers:{"Content-Type":"application/json","X-Borg-Toolkit":"1"},body:JSON.stringify(payload)});
+    delete payload.current;
+    delete payload.smb;
     const job=await response.json();
     if (!response.ok) return siteError(job.error||"Auftrag konnte nicht gestartet werden.");
     if (!preview && modal.open) modal.close();
@@ -32,7 +35,7 @@ async function runJob(payload, complete) {
     data.job=job;
     while(true) {
       await new Promise(resolve=>setTimeout(resolve,1500));
-      const response=await fetch("/api/job");
+      const response=await fetch("/api/job",{headers:{"X-Borg-Poll":"1"}});
       if (!response.ok) throw Error();
       const status=await response.json();
       if (status.id!==job.id) return warn("Ein anderer Auftrag hat die Anzeige übernommen. Bitte Status aktualisieren.");

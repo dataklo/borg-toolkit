@@ -14,21 +14,16 @@ echo 'Backup roundtrip' > "$HOME/data/sample"
 printf 'COMPRESSION="zstd,19"\nBORG_PASSPHRASE=%q\n' "$BORG_PASSPHRASE" > "$CONFIG_DIR/env"
 # Submit preferences through the real loopback API, then let backup.sh consume them.
 python3 - <<'PY_API'
-import base64, http.client, json, secrets, sys, threading
-sys.path.insert(0, "web")
-from server import create_server
-password = secrets.token_urlsafe(27)
-with create_server(0, password) as httpd:
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    host = "127.0.0.1:" + str(httpd.server_port)
-    conn = http.client.HTTPConnection(host, timeout=5)
-    payload = dict(settings=dict(compression="zstd,3", jobs="all", hours=48), previous={})
-    conn.request("POST", "/api/settings", json.dumps(payload), {
-        "Content-Type": "application/json", "X-Borg-Toolkit": "1", "Origin": "http://" + host,
-        "Authorization": "Basic " + base64.b64encode(("borg:" + password).encode()).decode()})
-    assert conn.getresponse().status == 200
-    conn.close()
-    httpd.shutdown()
+import sys
+sys.path[:0] = ["web", "tests"]
+import state, web_client
+httpd, code, context = web_client.start(state.PREFS.parent/"private")
+host = "127.0.0.1:" + str(httpd.server_port)
+_, cookie = web_client.setup(host, context, code)
+payload = dict(settings=dict(compression="zstd,3", jobs="all", hours=48), previous={})
+assert web_client.post(host, context, "/api/settings", payload, cookie)[0] == 200
+httpd.shutdown()
+httpd.server_close()
 PY_API
 bin/sourcectl.sh add-local files "$HOME/data"
 bin/repoctl.sh add-local --write-only primary "$HOME/main"

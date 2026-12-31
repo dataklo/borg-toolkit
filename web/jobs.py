@@ -6,6 +6,7 @@ import targets
 SOCKET = "/run/borg-toolkit-runner.sock"
 ACTIONS = {"backup", "archives", "browse", "search", "restore", "dryrun", "capacity", "doctor",
            "verify", "smoke", "updates", "monitor", "safetest", "enable", "disable"}
+PROVISION = ("sourceAdd", "targetAdd", "sshKey")
 ARCHIVE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:.+-]{0,240}")
 
 
@@ -15,7 +16,33 @@ def safe_path(path):
             and "\ufffd" not in path)
 
 
+def setup_job(request):
+    action = request["action"]
+    source = action == "sourceAdd"
+    fields = {"action", "name", "kind", "address"}
+    if not source:
+        fields.add("append")
+    name, kind = request.get("name"), request.get("kind")
+    if kind == "smb" and "smb" in request:
+        fields.add("smb")
+        credentials = request["smb"]
+        if (type(credentials) is not dict or set(credentials) != {"user", "domain", "password"}
+                or not all(isinstance(v, str) and v.isprintable() and len(v) <= 256
+                           for v in credentials.values())
+                or not credentials["user"].strip() or not credentials["password"]):
+            raise ValueError("SMB-Zugangsdaten prüfen.")
+    if (set(request) != fields or not targets.valid_name(name)
+            or kind not in ("local", "nfs", "smb", "ssh") or (source and kind == "ssh")
+            or (action == "sshKey" and kind != "ssh")):
+        raise ValueError("Kennung und Verbindungstyp prüfen.")
+    targets.validate({name: dict(targets.DEFAULT, kind=kind, address=request["address"],
+                                 append=request.get("append", False))})
+    return action, name, "", ""
+
+
 def validate(request):
+    if type(request) is dict and request.get("action") in PROVISION:
+        return setup_job(request)
     if type(request) is dict and request.get("action") == "packages":
         if set(request) != {"action"}:
             raise ValueError("Keine Paketparameter erlaubt.")

@@ -5,33 +5,63 @@ from pathlib import Path
 import secrets
 import sys
 import tempfile
-import threading
 import time
 
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web"))
 import jobs
-import server
+import web_client
 import state
 import targets
+import tls
 
 
 def main(work, playwright):
-    password = secrets.token_urlsafe(27)
+    password = secrets.token_urlsafe(27)+"%Qz"
     state.STATE = work
     state.JOURNAL = work / "journal"
     state.JOB = work / "job"
     state.PREFS = work / "settings"
+    state.atomic(state.JOURNAL, dict(state.read_status(), webSetup=True))
     jobs.SOCKET = str(work / "unused.sock")
-    http = server.create_server(0, password)
-    threading.Thread(target=http.serve_forever, daemon=True).start()
+    http, code, _ = web_client.start(work/"private")
     browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
-    page = browser.new_page(locale="de-DE", http_credentials={"username": "borg", "password": password})
+    page = browser.new_page(locale="de-DE", ignore_https_errors=True)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.set_default_timeout(7000)
-    page.goto(f"http://127.0.0.1:{http.server_port}")
+    page.goto(f"https://127.0.0.1:{http.server_port}")
+    page.wait_for_selector("#code")
+    for width in (320, 390, 750, 1360):
+        page.set_viewport_size(dict(width=width, height=920))
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    if os.getenv("BORG_TEST_SHOTS"):
+        page.screenshot(path=os.environ["BORG_TEST_SHOTS"]+"/einrichtung.png")
+    page.fill("#code", code)
+    page.fill("#password", "Passwort123456789!")
+    page.fill("#repeat", "Passwort123456789!")
+    assert page.is_disabled("#submit")
+    page.fill("#password", password)
+    page.fill("#repeat", password)
+    page.click("#submit")
+    page.wait_for_selector(".choice")
+    if os.getenv("BORG_TEST_SHOTS"):
+        page.screenshot(path=os.environ["BORG_TEST_SHOTS"]+"/zertifikat.png")
+    page.click("#submit")
+    page.click("#firstSource")
+    page.wait_for_selector("#sourceForm")
+    page.select_option("#sourceKind", "smb")
+    page.wait_for_selector("#smbPassword")
+    assert page.is_visible("#approvePassword")
+    page.select_option("#sourceKind", "local")
+    assert not page.locator("#smbPassword").count()
+    page.keyboard.press("Escape")
+    page.click("#logout")
+    page.wait_for_selector("#password")
+    assert not page.locator("#code").count()
+    page.fill("#password", password)
+    page.click("#submit")
     page.click('nav a[href="#sites"]')
     page.click("#addSite")
     page.fill("#siteName", "vault")
@@ -52,6 +82,9 @@ def main(work, playwright):
     page.uncheck("#protect")
     page.click("#saveSite")
     page.wait_for_selector(".sitebox")
+    page.click("[data-activate=vault]")
+    assert page.is_visible("#smbUser") and page.is_visible("#approvePassword")
+    page.keyboard.press("Escape")
     with page.expect_download() as download:
         page.click("#export")
     document = json.loads(download.value.path().read_bytes())
@@ -121,6 +154,18 @@ def main(work, playwright):
     page.click("#installPackages")
     page.wait_for_selector('#jobStatus:has-text("Paketinstallation")')
     assert received == [("applyPackages", "", "tools", "a"*32)]
+    page.click('a[href="/access"]')
+    page.check('input[value="custom"]')
+    certificate = tls.self_signed()
+    for field in ("cert", "key"):
+        page.set_input_files("#"+field, dict(name=field+".pem", mimeType="text/plain",
+                                             buffer=certificate[field].encode()))
+    page.fill("#current", password)
+    page.click("#submit")
+    page.wait_for_selector('h1:has-text("Zertifikat gewechselt")')
+    assert http.certificate["mode"] == "custom"
+    page.click("#panel a.primary")
+    page.wait_for_selector("#password")
     assert not errors, errors
     browser.close()
     http.shutdown()

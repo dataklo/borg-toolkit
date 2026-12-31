@@ -1,7 +1,10 @@
 """Loopback-only dashboard. No Borg access, shell commands or arbitrary file serving."""
 import argparse
-import base64
-import hmac
+import re
+import ssl
+from http.cookies import SimpleCookie, CookieError
+import security
+import tls
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -17,6 +20,8 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/manage.js": ("manage.js", "text/javascript"),
           "/sites.js": ("sites.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"), "/storage.svg": ("storage.svg", "image/svg+xml")}
+PUBLIC = {"/access.js": ("access.js", "text/javascript"), "/access.css": ("access.css", "text/css"),
+          "/storage.svg": ASSETS["/storage.svg"]}
 WRITE_LOCK = threading.Lock()
 
 
@@ -48,12 +53,19 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     timeout = 8
 
-    def reply(self, status, body, mime="application/json"):
+    def log_request(self, *args, **kwargs):
+        # URLs and input are intentionally absent from the journal.
+        pass
+
+    def reply(self, status, body, mime="application/json", cookie=None):
         if mime == "application/json":
             body = json.dumps(body).encode()
         self.send_response(status)
-        if status == 401:
-            self.send_header("WWW-Authenticate", 'Basic realm="Borg Toolkit"')
+        if cookie is not None:
+            age = security.LIFETIME if cookie else 0
+            self.send_header("Set-Cookie", f"{security.COOKIE}={cookie}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={age}")
+        self.send_header("Strict-Transport-Security", "max-age=31536000")
+        self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -64,20 +76,41 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def authorized(self):
-        host = self.headers.get("Host", "")
-        if host.partition(":")[0] not in ("127.0.0.1", "localhost"):
-            self.reply(403, {})
-            return False
-        auth = self.headers.get("Authorization", "").encode("latin-1")
-        if not hmac.compare_digest(auth, self.server.auth):
-            self.reply(401, {})
-            return False
-        return True
+    def valid_host(self):
+        host = self.headers.get("Host", "").lower()
+        match = re.fullmatch(r"([a-z0-9.-]+)(?::([0-9]{1,5}))?", host)
+        return bool(len(self.headers.get_all("Host", [])) == 1 and match and
+                    match[1] in tls.LOCAL | {self.server.certificate["host"]} and
+                    (not match[2] or 1 <= int(match[2]) <= 65535))
+
+    def session(self):
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie", "")).get(security.COOKIE)
+            return cookie.value if cookie else ""
+        except CookieError:
+            return ""
+
+    def asset(self, item):
+        asset, mime = item
+        self.reply(200, (ROOT / asset).read_bytes(), mime)
 
     def do_GET(self):
-        if not self.authorized():
-            return
+        if not self.valid_host():
+            return self.reply(403, {})
+        access = self.server.access
+        polling = self.path in ("/api/status", "/api/job") and self.headers.get("X-Borg-Poll") == "1"
+        logged_in = access.active(self.session(), touch=not polling)
+        if self.path == "/api/access":
+            result = dict(setup=access.pending, authenticated=logged_in)
+            if logged_in:
+                result["certificate"] = self.server.certificate
+            return self.reply(200, result)
+        if self.path in PUBLIC:
+            return self.asset(PUBLIC[self.path])
+        if self.path == "/access" or (self.path == "/" and not logged_in):
+            return self.asset(("access.html", "text/html"))
+        if not logged_in:
+            return self.reply(401, {})
         if self.path == "/api/job":
             self.reply(200, state.read_job())
         elif self.path == "/api/export":
@@ -87,30 +120,68 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(503, {"error": "Konfiguration nicht lesbar."})
         elif self.path == "/api/status":
             try:
-                self.reply(200, state.snapshot())
+                self.reply(200, dict(state.snapshot(), tlsExpires=self.server.certificate["expires"]))
             except (OSError, ValueError, KeyError):
                 self.reply(503, {"error": "Statusdatei nicht lesbar."})
         elif self.path in ASSETS:
-            asset, mime = ASSETS[self.path]
-            self.reply(200, (ROOT / asset).read_bytes(), mime)
+            self.asset(ASSETS[self.path])
         else:
             self.reply(404, {})
 
     def do_POST(self):
-        if not self.authorized():
-            return
-        if self.path not in ("/api/settings", "/api/sites", "/api/import", "/api/action"):
-            return self.reply(404, {})
-        if (self.headers.get("Origin") != "http://" + self.headers["Host"]
+        # Consume bounded requests before rejecting them, otherwise TLS can
+        # reset the connection with an unread body and hide the HTTP error.
+        entry = self.path in ("/api/setup", "/api/login")
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.reply(400, {})
+        if not 0 < n <= (4096 if entry else 3 * state.MAX_SIZE):
+            return self.reply(413, {})
+        raw = self.rfile.read(n)
+        if (not self.valid_host() or len(self.headers.get_all("Origin", [])) != 1
+                or self.headers.get("Origin") != "https://" + self.headers["Host"]
                 or self.headers.get_content_type() != "application/json"
                 or self.headers.get("X-Borg-Toolkit") != "1"):
             return self.reply(403, {})
+        access = self.server.access
+        session = self.session()
+        if not entry and not access.active(session):
+            return self.reply(401, {})
+        if not entry and self.path not in ("/api/settings", "/api/sites", "/api/import", "/api/action",
+                                           "/api/logout", "/api/password", "/api/certificate"):
+            return self.reply(404, {})
         try:
-            n = int(self.headers.get("Content-Length", "0"))
-            if not 0 < n <= 3 * state.MAX_SIZE:
-                return self.reply(413, {})
-            request = json.loads(self.rfile.read(n))
+            request = json.loads(raw)
+            if type(request) is not dict:
+                return self.reply(400, {})
+            if entry or self.path == "/api/password":
+                token = access.authenticate(self.path.split("/")[-1], request, session)
+                return self.reply(200, {"ok": True}, cookie=token)
+            if self.path == "/api/logout":
+                access.logout(session)
+                return self.reply(200, {}, cookie="")
+            if self.path == "/api/certificate":
+                with access.lock:
+                    if session not in access.sessions:
+                        raise security.Rejected
+                    access.verify(request.get("current"))
+                    if request.get("mode") == "self":
+                        record = tls.self_signed()
+                    elif request.get("mode") == "custom" and isinstance(request.get("host"), str):
+                        record = dict(mode="custom", host=request["host"].strip().lower(),
+                                      cert=request.get("cert"), key=request.get("key"))
+                    else:
+                        raise ValueError("Zertifikat auswählen.")
+                    self.server.transport = tls.replace(self.server.directory, record)
+                    access.sessions.clear()
+                return self.reply(200, self.server.certificate, cookie="")
             if self.path == "/api/action":
+                if request.get("action") in jobs.PROVISION:
+                    with access.lock:
+                        if session not in access.sessions:
+                            raise security.Rejected
+                        access.verify(request.pop("current", None))
                 jobs.validate(request)
                 try:
                     with socket.socket(socket.AF_UNIX) as conn:
@@ -144,6 +215,10 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/import" and request.get("confirm") is not True:
                     return self.reply(200, values)
                 state.atomic(state.PREFS, values)
+        except security.Rejected:
+            return self.reply(401, {"error": "Passwort oder Einrichtungscode ungültig oder abgelaufen."})
+        except security.Throttled:
+            return self.reply(429, {"error": "Zu viele Fehlversuche. Bitte eine Minute warten."})
         except (json.JSONDecodeError, UnicodeError):
             return self.reply(400, {"error": "Ungültiges JSON."})
         except ValueError as error:
@@ -155,18 +230,34 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, values)
 
 
-def create_server(port, password):
-    if len(password) < 16:
-        raise ValueError("Password must contain at least 16 characters")
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.auth = b"Basic " + base64.b64encode(("borg:" + password).encode())
+class Dashboard(ThreadingHTTPServer):
+    @property
+    def certificate(self):
+        return self.transport[1]
+
+    def finish_request(self, request, client_address):
+        # Handshake in the worker. Plain HTTP never reaches the handler.
+        request.settimeout(8)
+        try:
+            with self.transport[0].wrap_socket(request, server_side=True) as secure:
+                super().finish_request(secure, client_address)
+        except (ssl.SSLError, ConnectionError, TimeoutError):
+            return
+
+
+def create_server(port, directory):
+    access = security.Access(directory)
+    transport = tls.load(directory)
+    server = Dashboard(("127.0.0.1", port), Handler)
+    server.access = access
+    server.directory = directory
+    server.transport = transport
     return server
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--password-file", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8787)
     options = parser.parse_args()
-    with create_server(options.port, options.password_file.read_text().strip()) as httpd:
+    with create_server(options.port, security.PRIVATE) as httpd:
         httpd.serve_forever()

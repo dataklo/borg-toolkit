@@ -19,6 +19,7 @@ kind="${values[0]}"
 address="${values[1]}"
 append="${values[2]}"
 binding="${values[3]}"
+[[ -z "${WEB_EXPECT_BINDING:-}" || "$WEB_EXPECT_BINDING" == "$binding" ]] || die "Ziel zwischenzeitlich geändert."
 cfg="$CONFIG_DIR/repos.d/$name.conf"
 mount="/mnt/repo/$name"
 key="$CONFIG_DIR/ssh-keys/${name}_ed25519"
@@ -54,9 +55,9 @@ if [[ ! -e "$cfg" ]]; then
       nfs|smb)
         write_fields "REMOTE=$address" "MOUNTPOINT=$mount" "SUBDIR=$name" "REPO_URL=$mount/$name"
         if [[ "$kind" == smb ]]; then
-          write_fields "OPTIONS=vers=3.0,iocharset=utf8" "CREDENTIALS=$CONFIG_DIR/creds/$name.cred"
+          write_fields "OPTIONS=vers=3.0,iocharset=utf8,nosuid,nodev,noexec" "CREDENTIALS=$CONFIG_DIR/creds/$name.cred"
         else
-          write_fields "OPTIONS=${NFS_DEFAULT_OPTS:-defaults}"
+          write_fields "OPTIONS=${NFS_DEFAULT_OPTS:-defaults},nosuid,nodev,noexec"
         fi ;;
       s3) write_fields "RCLONE_REMOTE=$address" "MOUNTPOINT=$mount" "REPO_URL=$mount" ;;
       *) die "Unbekannter Zieltyp" ;;

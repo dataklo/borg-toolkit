@@ -1,10 +1,8 @@
-"""Exercise the actual HTTP service and socket runner against the local test repositories."""
-import base64
+"""Exercise the actual HTTPS service and socket runner against the local test repositories."""
 import http.client
 import json
 import os
 from pathlib import Path
-import secrets
 import socket
 import subprocess
 import sys
@@ -13,14 +11,14 @@ import time
 
 sys.path.insert(0, "web")
 import jobs
-import server
+import web_client
 import state
+import targets
+import secrets
 
-password = secrets.token_urlsafe(27)
-auth = "Basic " + base64.b64encode(("borg:" + password).encode()).decode()
-httpd = server.create_server(0, password)
-threading.Thread(target=httpd.serve_forever, daemon=True).start()
+httpd, code, context = web_client.start(state.PREFS.parent/"private")
 host = "127.0.0.1:" + str(httpd.server_port)
+password, auth = web_client.setup(host, context, code)
 jobs.SOCKET = str(state.STATE / "runner.sock")
 listener = socket.socket(socket.AF_UNIX)
 listener.bind(jobs.SOCKET)
@@ -42,9 +40,9 @@ threading.Thread(target=serve, daemon=True).start()
 
 
 def call(action, **args):
-    conn = http.client.HTTPConnection(host, timeout=10)
-    headers = {"Authorization": auth, "Content-Type": "application/json",
-               "Origin": "http://" + host, "X-Borg-Toolkit": "1"}
+    conn = http.client.HTTPSConnection(host, timeout=10, context=context)
+    headers = {"Cookie": auth, "Content-Type": "application/json",
+               "Origin": "https://" + host, "X-Borg-Toolkit": "1"}
     conn.request("POST", "/api/action", json.dumps(dict(action=action, **args)), headers)
     res = conn.getresponse()
     job = json.load(res)
@@ -56,6 +54,51 @@ def call(action, **args):
             assert result["status"] == "ok", result
             return result
     raise AssertionError("Timeout " + action)
+
+
+def first_backup():
+    home = Path(os.environ["HOME"])
+    source = dict(action="sourceAdd", kind="local", name="first", address=str(home/"text"))
+    endpoint = "/api/action"
+    assert web_client.post(host, context, endpoint, source, auth)[0] == 401
+    assert web_client.post(host, context, endpoint, dict(source, current=password), auth)[0] == 409
+    (state.CONFIG/"web-setup.enabled").write_text(str(home))
+    call(**source, current=password)
+    assert state.snapshot()["webSetup"] and "first" in state.snapshot()["sources"]
+    dest = dict(kind="local", address=str(home/"new-repository"), append=False)
+    remote = dict(kind="ssh", address="ssh://user@host.invalid/./test", append=True)
+    prefs = state.preferences()
+    updated = dict(prefs, sites=dict(prefs.get("sites", {}),
+                   fresh=dict(targets.DEFAULT, **dest, sources=["first"], cadence="manual"),
+                   **{"remote.one":dict(targets.DEFAULT, **remote, cadence="manual")}))
+    assert web_client.post(host, context, "/api/sites", dict(previous=prefs, settings=updated), auth)[0] == 200
+    mismatch = dict(dest, action="targetAdd", name="fresh", current=password, append=True)
+    assert web_client.post(host, context, endpoint, mismatch, auth)[0] == 409
+    call("targetAdd", name="fresh", current=password, **dest)
+    assert state.snapshot()["targets"]["fresh"]["ready"]
+    assert (state.STATE/"keys/fresh.key").is_file()
+    call("backup", name="fresh")
+    archive, = call("archives", name="fresh")["archives"]
+    report = str(home/"text/report").lstrip("/")
+    restored = call("restore", name="fresh", archive=archive, path=report)
+    assert (Path(restored["destination"])/report).read_text().strip() == "report"
+    public = call("sshKey", name="remote.one", current=password, **remote)["publicKey"]
+    assert public.startswith("ssh-ed25519 ") and "publicKey" not in state.snapshot()["job"]
+    # Save the source without trying to contact an external share.
+    secret = secrets.token_urlsafe(27)
+    call("sourceAdd", kind="smb", name="nas", address="//host.invalid/Test Daten",
+         current=password, smb=dict(user="backup", domain="", password=secret))
+    cred = state.CONFIG/"creds/nas.cred"
+    assert secret in cred.read_text() and cred.stat().st_mode & 0o777 == 0o600
+    for path in (state.JOB, state.JOURNAL, state.PREFS):
+        assert secret not in path.read_text() and password not in path.read_text()
+
+
+if "--setup" in sys.argv:
+    first_backup()
+    httpd.shutdown()
+    print("Web setup OK")
+    sys.exit(0)
 
 
 call("backup", name="daily")

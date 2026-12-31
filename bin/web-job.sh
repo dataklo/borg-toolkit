@@ -9,6 +9,7 @@ name="$2"
 arch="$3"
 path="$4"
 case "$action" in
+  sync) sync_dashboard; exit ;;
   packages) exec python3 web/packages.py packages ;;
   applyPackages) exec python3 web/packages.py applyPackages "$arch" "$path" ;;
   monitor|updates|safetest) exec bin/supervise.sh "$action" "$name" ;;

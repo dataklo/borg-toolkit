@@ -12,6 +12,12 @@ export BORG_PASSPHRASE
 BORG_PASSPHRASE=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
 echo photos > "$HOME/photos/photo"
 echo report > "$HOME/text/report"
+(
+export CONFIG_DIR=$HOME/fresh-config STATE_DIR=$HOME/fresh-state WEB_SETTINGS_DIR=$HOME/fresh-web
+mkdir "$CONFIG_DIR" "$STATE_DIR" "$WEB_SETTINGS_DIR"
+python3 tests/actions.py --setup
+)
+if [[ "${1:-}" == --setup ]]; then exit 0; fi
 bin/sourcectl.sh add-local photos "$HOME/photos"
 bin/sourcectl.sh add-local text "$HOME/text"
 python3 - <<'PY'

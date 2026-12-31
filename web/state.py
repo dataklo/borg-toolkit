@@ -134,7 +134,7 @@ def snapshot():
     if "packages" in data:
         data["packages"]["reboot"] = Path("/run/reboot-required").exists()
     data["version"] = Path(__file__).with_name("VERSION").read_text().strip()
-    data["job"] = {k:v for k,v in read_job().items() if k not in ("items", "archives", "preview")}
+    data["job"] = {k:v for k,v in read_job().items() if k not in ("items", "archives", "preview", "publicKey")}
     data["cpu"] = dict(cores=len(os.sched_getaffinity(0)), load=round(os.getloadavg()[0], 2))
     prefs = data["overrides"]
     data["targets"] = targets.status(data, prefs.get("sites", {}), prefs.get("hours", data["defaults"]["hours"]), data["now"])
@@ -194,6 +194,7 @@ def apply_event(data, event, args):
             data.pop("checks", None)
         data["defaults"] = dict(compression=compression, jobs="all" if jobs == "all" else int(jobs), hours=int(hours))
         data["defaults"].update(stagger=int(os.getenv("REPO_STAGGER_MIN", "0")), load=int(os.getenv("REPO_LOAD_PERCENT", "0")))
+        data["webSetup"] = (CONFIG/"web-setup.enabled").is_file()
         data["inventory"] = targets.inventory(CONFIG, repos)
         data["sources"] = sorted(f.stem for f in (CONFIG/"sources.d").glob("*.conf") if targets.valid_name(f.stem))
         data["sourceVersions"] = {name: str((CONFIG/"sources.d"/(name+".conf")).stat().st_mtime_ns)

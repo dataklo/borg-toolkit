@@ -338,6 +338,12 @@ function render() {
   if (!data) return;
   settings={...data.defaults,...data.overrides};
   warn(data.invalid?"Ungültige Einstellungsdatei. Vor dem nächsten Backup auf dem Server prüfen.":"");
+  const certWarning=$("certificateWarning");
+  certWarning.hidden=!data.tlsExpires || data.tlsExpires-data.now>30*86400;
+  if (!certWarning.hidden) {
+    const expires=new Date(data.tlsExpires*1000).toLocaleDateString("de-DE");
+    certWarning.textContent="HTTPS-Zertifikat gültig bis "+expires+" · Jetzt unter Zugang erneuern";
+  }
   showJob(data.job);
   $("startBackup").hidden=!["overview","sites"].includes(page);
   $("startBackup").onclick=startBackup;
@@ -385,7 +391,7 @@ function render() {
     $("content").innerHTML=hero()+operationsAlert()+repositories()+quickSettings()+renderHistory(false);
   }
 }
-async function refresh(manual=false) {
+async function refresh(manual=false,polling=false) {
   if (busy) return;
   if (manual && page==="settings" && $("form") && changed() &&
       !window.confirm("Ungespeicherte Änderungen verwerfen und neu laden?")) return;
@@ -393,7 +399,8 @@ async function refresh(manual=false) {
   $("refresh").disabled=true;
   try {
     const requestedPage=page;
-    const res=await fetch("/api/status");
+    const res=await fetch("/api/status", polling?{headers:{"X-Borg-Poll":"1"}}:{});
+    if (res.status===401) return location.reload();
     if (!res.ok) throw Error();
     const fresh=await res.json();
     if ($("editor").open) return;
@@ -410,6 +417,12 @@ async function refresh(manual=false) {
   }
 }
 function navigate() {
+  if (location.hash==="#new-source") {
+    window.history.replaceState(null,"","#sites");
+    page="sites";
+    refresh().then(()=>{if(data) sourceHelp();});
+    return;
+  }
   const id=location.hash.slice(1);
   if (page==="settings" && $("form") && changed() &&
       !window.confirm("Seite verlassen und ungespeicherte Änderungen verwerfen?")) {
@@ -446,9 +459,17 @@ $("editor").onclick=$("content").onclick=e=>{
   }
 };
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
+$("logout").onclick=async()=>{
+  try {
+    const response=await fetch("/api/logout",{method:"POST",
+      headers:{"Content-Type":"application/json","X-Borg-Toolkit":"1"},body:"{}"});
+    if (!response.ok && response.status!==401) throw Error();
+    location.reload();
+  } catch {warn("Abmeldung fehlgeschlagen. Verbindung prüfen.");}
+};
 $("refresh").onclick=()=>refresh(true);
 window.addEventListener("hashchange",navigate);
 navigate();
 setInterval(()=>{
-  if (!document.hidden && page!=="restore" && page!=="settings" && !$("editor").open && !$("details").open && !$("content").contains(document.activeElement) && !window.getSelection().toString()) refresh();
+  if (!document.hidden && page!=="restore" && page!=="settings" && !$("editor").open && !$("details").open && !$("content").contains(document.activeElement) && !window.getSelection().toString()) refresh(false,true);
 },15000);

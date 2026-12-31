@@ -9,6 +9,7 @@ import time
 import uuid
 
 import jobs
+import provision
 import state
 import targets
 
@@ -77,27 +78,35 @@ def main():
         raw = sys.stdin.buffer.readline(32769)
         if len(raw) > 32768 or not raw.endswith(b"\n"):
             raise ValueError("Auftrag zu groß.")
-        arguments = jobs.validate(json.loads(raw))
+        request = json.loads(raw)
+        arguments = jobs.validate(request)
         action, name, _, _ = arguments
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if action not in ("enable", "disable", "updates", "monitor"):
             with (state.STATE / "backup.lock").open("a") as backup:
                 os.fchmod(backup.fileno(), 0o644)
                 fcntl.flock(backup, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if name:
+        if action in jobs.PROVISION:
+            provision.check(request)
+        elif name:
             entry = targets.inventory(state.CONFIG, [name]).get(name)
             profile = state.preferences().get("sites", {}).get(name, targets.DEFAULT)
             if not entry or entry["pending"] or entry["binding"] != targets.binding(profile):
                 raise ValueError("Standort noch nicht freigegeben.")
     except BlockingIOError:
         return reply({"error": "Backup oder Wartung läuft. Bitte später erneut versuchen."})
-    except (ValueError, RecursionError, OSError):
+    except provision.Invalid as error:
+        return reply({"error": str(error)})
+    except (ValueError, RuntimeError, OSError):
         return reply({"error": "Ungültiger Auftrag oder fehlende Freigabe."})
     job = dict(action=action, name=name, id=uuid.uuid4().hex, status="running", start=int(time.time()))
     state.atomic(state.JOB, job, 0o644)
     try:
         reply(job)
-        execute(job, arguments)
+        if action in jobs.PROVISION:
+            job.update(provision.run(request))
+        else:
+            execute(job, arguments)
         job["status"] = "ok"
     except Exception as error:
         print("Job failed:", error, file=sys.stderr)

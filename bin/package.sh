@@ -11,7 +11,14 @@ files=(.gitattributes .gitignore .github/workflows/checks.yml LICENSE README.md 
        web/VERSION web/*.py web/*.html web/*.js web/*.css web/*.svg
        docs/*.png docs/*.md maintenance/TODO.md tests/*.sh tests/*.py)
 tar -cf - -- "${files[@]}" | tar -xf - -C "$stage/borg-toolkit"
-git rev-parse --verify HEAD >"$stage/borg-toolkit/REVISION"
+if [[ -e .git ]]; then
+  git -c safe.directory="$PWD" rev-parse --verify HEAD >"$stage/borg-toolkit/REVISION"
+elif [[ -f REVISION ]] && grep -Eq '^[0-9a-f]{40}$' REVISION; then
+  cp REVISION "$stage/borg-toolkit/REVISION"
+else
+  echo "Git checkout or release with REVISION required" >&2
+  exit 1
+fi
 tar --sort=name --owner=0 --group=0 --mode='u=rwX,go=rX' -czf "$stage/package.tar.gz" -C "$stage" borg-toolkit
 install -m 0644 "$stage/package.tar.gz" "$out"
 cd "$(dirname "$out")"
