@@ -151,9 +151,7 @@ subprocess.run(["bash", str(root/"install-web.sh")], cwd=root, check=True,
                stdout=subprocess.DEVNULL)
 web_uid = pwd.getpwnam("borg-web").pw_uid
 assert settings_path.stat().st_uid == web_uid and settings_path.stat().st_mode & 0o777 == 0o600
-for _ in range(40):
-    try:
-        subprocess.run(["runuser", "-u", "borg-web", "--", "/usr/bin/python3", "-c",
+subprocess.run(["runuser", "-u", "borg-web", "--", "/usr/bin/python3", "-c",
                 "import sys; sys.path.insert(0, '/opt/borg-toolkit/web'); import state; state.atomic(state.PREFS, state.preferences())"],
                cwd=root, check=True)
 assert settings_path.stat().st_uid == web_uid and settings_path.stat().st_mode & 0o777 == 0o600
