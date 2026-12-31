@@ -42,10 +42,11 @@ jobs:
           fi
           if sudo bash "$RUNNER_TEMP/borg-toolkit-ubuntu.run" >/dev/null; then exit 1; fi
           sudo /usr/bin/python3 tests/installed.py --disposable-vm < "$RUNNER_TEMP/install.log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: borg-toolkit-ubuntu
+          if-no-files-found: error
           path: |
             ${{ runner.temp }}/borg-toolkit-ubuntu.run
             ${{ runner.temp }}/borg-toolkit-ubuntu.run.sha256
