@@ -68,6 +68,7 @@ mv -Tn "$stage/borg-toolkit" "$dest"
 [[ ! -e "$stage/borg-toolkit" ]] || fail "Installationspfad inzwischen belegt."
 cd "$dest"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+umask 022
 bash ./install.sh --web
 systemctl is-active --quiet borg-toolkit-runner.socket
 systemctl is-active --quiet borg-web.service

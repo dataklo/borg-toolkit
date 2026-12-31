@@ -62,7 +62,11 @@ def first_backup():
     endpoint = "/api/action"
     assert web_client.post(host, context, endpoint, source, auth)[0] == 401
     assert web_client.post(host, context, endpoint, dict(source, current=password), auth)[0] == 409
-    (state.CONFIG/"web-setup.enabled").write_text(str(home))
+    flag = state.CONFIG/"web-setup.enabled"
+    flag.write_text(str(home))
+    flag.chmod(0o666)
+    assert web_client.post(host, context, endpoint, dict(source, current=password), auth)[0] == 409
+    flag.chmod(0o600)
     call(**source, current=password)
     assert state.snapshot()["webSetup"] and "first" in state.snapshot()["sources"]
     dest = dict(kind="local", address=str(home/"new-repository"), append=False)
