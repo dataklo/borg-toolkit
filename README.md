@@ -493,7 +493,7 @@ cd /opt/borg-toolkit
 sudo ./update.sh main
 ```
 
-Zum Aktualisieren des Toolkit-Codes benötigt `update.sh` einen Git-Checkout mit Upstream. Die Prüfungen und APT-Funktionen laufen auch bei einer Archivinstallation. Das Skript führt `git pull --ff-only` aus, aktualisiert die Units und erneuert ein aktiviertes Dashboard. Individuelle Anpassungen in systemd-Drop-ins ablegen. Bei Installationen aus einem Archiv stattdessen den neuen Code separat entpacken und nach dem Austausch `./bin/install-units.sh` aufrufen.
+Ab RC9 aktualisiert `sudo ./update.sh` auch Archivinstallationen mit REVISION auf main. Der HTTPS-Test prüft, dass der Einrichtungsstatus erhalten bleibt. Ein Git-Checkout benötigt einen Upstream. Die Prüfungen und APT-Funktionen laufen auch bei einer Archivinstallation. Das Skript führt `git pull --ff-only` aus, aktualisiert die Units und erneuert ein aktiviertes Dashboard. Individuelle Anpassungen in systemd-Drop-ins ablegen. Bei Installationen aus einem Archiv stattdessen den neuen Code separat entpacken und nach dem Austausch `./bin/install-units.sh` aufrufen.
 
 ## Sicherheit / Verschlüsselung
 

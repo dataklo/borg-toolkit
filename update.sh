@@ -18,7 +18,23 @@ if [[ "${1:-}" == --check ]]; then
   exec ./bin/supervise.sh updates
 fi
 [[ "$EUID" == 0 && "$PWD" == /opt/borg-toolkit ]] || { echo "Run as root in /opt/borg-toolkit"; exit 1; }
-[[ -d .git ]] || { echo "Archivinstallation. Neues Paket separat prüfen und installieren."; exit 1; }
+if [[ ! -d .git ]]; then
+  [[ "${1:-main}" == main && -f REVISION ]] || { echo "Archivinstallation benötigt main und REVISION."; exit 1; }
+  ./bin/supervise.sh updates
+  exec 9>>/var/lib/borg-toolkit/backup.lock
+  flock -n 9 || { echo "Sicherung oder Wartung läuft."; exit 75; }
+  cd web
+  exec python3 -B - <<'PYTHON'
+import state
+import toolkit
+
+base = toolkit.identity(toolkit.ROOT)
+target = state.read_status()["update"]["head"]
+if target != base:
+    toolkit.install(target, base)
+print("Installiert:", (toolkit.ROOT / "web/VERSION").read_text().strip())
+PYTHON
+fi
 [[ -z "$(git status --porcelain)" ]] || { echo "Lokale Änderungen zuerst sichern."; exit 1; }
 exec 9>>/var/lib/borg-toolkit/backup.lock
 flock -n 9 || { echo "Sicherung oder Wartung läuft."; exit 75; }

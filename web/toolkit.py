@@ -36,9 +36,13 @@ def exchange(a, b):
         raise OSError(ctypes.get_errno(), "Verzeichniswechsel fehlgeschlagen")
 
 
-def activate():
+def activate(pending):
     subprocess.run(["./bin/install-units.sh"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["systemctl", "is-active", "--quiet", "borg-toolkit-runner.socket"], check=True)
+    check_access(pending)
+
+
+def check_access(expected=None):
     # Probe loopback without credentials, including self-signed deployments.
     for _ in range(20):
         conn = http.client.HTTPSConnection("127.0.0.1", 8787, timeout=2,
@@ -46,9 +50,14 @@ def activate():
         try:
             conn.request("GET", "/api/access")
             response = conn.getresponse()
-            if response.status == 200 and json.load(response).get("setup") is False:
-                return
-        except (OSError, http.client.HTTPException):
+            if response.status == 200:
+                data = json.load(response)
+                if (isinstance(data, dict) and type(data.get("setup")) is bool
+                        and data.get("authenticated") is False):
+                    if expected is not None and data["setup"] is not expected:
+                        raise RuntimeError("Einrichtungsstatus hat sich beim Update geändert.")
+                    return data["setup"]
+        except (OSError, http.client.HTTPException, ValueError):
             pass
         finally:
             conn.close()
@@ -111,12 +120,13 @@ def install(revision, base):
         previous = dict(current=revision, revision=base, version=(ROOT/"web/VERSION").read_text().strip())
         if (store/base).exists():
             raise ValueError("Sicherungspfad bereits belegt.")
+        pending = check_access()
         exchange(ROOT, cache)
         try:
-            activate()
+            activate(pending)
         except Exception:
             exchange(ROOT, cache)
-            activate()
+            activate(pending)
             raise
         cache.rename(store/base)
         with state.transaction() as data:

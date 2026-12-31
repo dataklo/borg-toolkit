@@ -50,6 +50,9 @@ if "--lan" in sys.argv:
     finally:
         conn.close()
     print("LAN HTTPS, IP SAN and non-LAN rejection OK")
+import toolkit
+assert toolkit.check_access() is True
+toolkit.activate(True)
 password, auth = web_client.setup(lan if "--lan" in sys.argv else host, context, code)
 
 
@@ -107,7 +110,6 @@ print("Installed systemd services, login, backup and restore OK")
 import shutil
 import state
 import supervise
-import toolkit
 
 with tempfile.TemporaryDirectory() as work:
     repo = Path(work)/"origin"

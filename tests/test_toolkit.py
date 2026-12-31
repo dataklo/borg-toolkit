@@ -25,7 +25,8 @@ class ToolkitTest(unittest.TestCase):
         self.repo = home/"upstream"
         for path in (self.repo, self.root):
             (path/"web").mkdir(parents=True)
-        for setting in (patch.multiple(supervise, ROOT=self.root, UPSTREAM=str(self.repo)),
+        for setting in (patch.object(toolkit, "check_access", return_value=False),
+                        patch.multiple(supervise, ROOT=self.root, UPSTREAM=str(self.repo)),
                         patch.object(toolkit, "ROOT", self.root),
                         patch.multiple(state, STATE=home, JOURNAL=home/"dashboard"),
                         patch.dict(os.environ, TOOLKIT_GIT_SSH="0")):
