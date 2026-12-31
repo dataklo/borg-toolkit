@@ -17,6 +17,13 @@ fi
 [[ -f "$CONFIG_DIR/env" ]] || die "Run install.sh first"
 install -d -o root -g borg-web -m 0710 "$STATE_DIR"
 install -d -o borg-web -g borg-web -m 0700 /var/lib/borg-toolkit-web
+settings_file=/var/lib/borg-toolkit-web/settings.json
+[[ ! -L "$settings_file" ]] || die "Refusing settings symlink: $settings_file"
+[[ ! -e "$settings_file" || -f "$settings_file" ]] || die "Settings path is not a regular file: $settings_file"
+if [[ -f "$settings_file" ]]; then
+  chown borg-web:borg-web "$settings_file"
+  chmod 0600 "$settings_file"
+fi
 install -d -m 755 /usr/local/lib/borg-toolkit-web
 install -m 644 web/{VERSION,server.py,security.py,passkeys.py,tls.py,webctl.py,access.html,access.js,access.css,state.py,mail_alerts.py,jobs.py,targets.py,index.html,app.js,sites.js,manage.js,style.css,storage.svg} /usr/local/lib/borg-toolkit-web/
 install -m 644 systemd/{borg-web.service,borg-toolkit-runner.socket,borg-toolkit-runner@.service} /etc/systemd/system/

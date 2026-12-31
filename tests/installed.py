@@ -140,3 +140,21 @@ with tempfile.TemporaryDirectory() as work:
     assert read("status")["targets"]["local"]["ready"]
     assert run("archives", name="local")["archives"] == [archive]
     print("Toolkit update and offline rollback with live services OK")
+
+# Reproduce a settings file restored by root before the dashboard service exists.
+import pwd
+import subprocess
+settings_path = Path("/var/lib/borg-toolkit-web/settings.json")
+state.atomic(settings_path, state.preferences())
+assert settings_path.stat().st_uid == 0
+subprocess.run(["bash", str(root/"install-web.sh")], cwd=root, check=True,
+               stdout=subprocess.DEVNULL)
+web_uid = pwd.getpwnam("borg-web").pw_uid
+assert settings_path.stat().st_uid == web_uid and settings_path.stat().st_mode & 0o777 == 0o600
+status, _, header = web_client.post(host, context, "/api/login", dict(password=password))
+assert status == 200
+prefs = state.preferences()
+updated = dict(prefs, hours=prefs.get("hours", 26)+1)
+assert web_client.post(host, context, "/api/settings", dict(previous=prefs, settings=updated),
+                       header.split(";")[0])[0] == 200
+print("Root-owned restored settings repaired on web install and writable by dashboard OK")
