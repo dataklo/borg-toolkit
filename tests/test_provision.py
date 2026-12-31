@@ -16,6 +16,8 @@ class ProvisionTests(unittest.TestCase):
         request = dict(action="sourceAdd", kind="smb", address="//nas/My Files", name="first",
                        smb=dict(user="name", domain="", password="abc"))
         self.assertEqual(jobs.validate(request), ("sourceAdd", "first", "", ""))
+        self.assertEqual(jobs.validate(dict(action="sshKey",kind="ssh",name="hetzner")),
+                         ("sshKey", "hetzner", "", ""))
         for change in (dict(name="../env"), dict(address="//nas/.."), dict(smb={"user":"a"}),
                        dict(smb=dict(request["smb"], password="p\nusername=root")),
                        dict(kind="local"), dict(action="targetAdd"), dict(current="abc"),

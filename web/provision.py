@@ -47,6 +47,10 @@ def check(request):
     name = request["name"]
     source = request["action"] == "sourceAdd"
     kind = request["kind"]
+    if request["action"] == "sshKey":
+        if kind != "ssh":
+            raise Invalid("SSH-Verbindung prüfen.")
+        return
     if kind == "local":
         roots = [Path(p) for p in flag.read_text().splitlines() if p.startswith("/")]
         check_path(request["address"], roots, source)

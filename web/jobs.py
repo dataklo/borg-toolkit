@@ -20,6 +20,14 @@ def safe_path(path):
 def setup_job(request):
     action = request["action"]
     source = action == "sourceAdd"
+    if action == "sshKey" and set(request) in ({"action", "name", "kind"},
+                                                {"action", "name", "kind", "address", "append"}):
+        if not targets.valid_name(request.get("name")) or request.get("kind") != "ssh":
+            raise ValueError("Kennung und SSH-Verbindung prüfen.")
+        if "address" in request:
+            targets.validate({request["name"]: dict(targets.DEFAULT, kind="ssh",
+                            address=request["address"], append=request["append"])})
+        return action, request["name"], "", ""
     fields = {"action", "name", "kind", "address"}
     if not source:
         fields.add("append")

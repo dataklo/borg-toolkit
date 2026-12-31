@@ -160,6 +160,10 @@ function editSite(name="",clone=false,pane="target") {
         <label>Zieltyp<select id="kind">${options(types,s.kind)}</select></label></div>
       <label id="addrLabel">Zieladresse<input id="address" maxlength="512" value="${esc(s.address)}" ${locked?"readonly":""}></label>
       <small id="addressHelp"></small>
+      <div id="sshKeyHelp" class="info" hidden><b>Für Hetzner Storage Box</b>
+        <p>Schlüssel abrufen und in Hetzner Robot bei der Storage Box hinterlegen. Dafür muss die Box noch nicht im Toolkit angelegt sein.</p>
+        <button type="button" class="outline" id="getSshKey">Öffentlichen SSH-Schlüssel abrufen</button>
+      </div>
       <div class="edit-row"><label>Standort oder Anbieter<input id="location" maxlength="64" placeholder="z. B. Frankfurt" value="${esc(s.location)}"></label>
         <label class="tick"><input type="checkbox" id="offsite" ${s.offsite?"checked":""}> Räumlich getrennte Kopie</label></div>
       <label class="tick"><input type="checkbox" id="enabled" ${s.enabled?"checked":""}> Ziel aktivieren, sobald es freigegeben ist</label>
@@ -235,6 +239,27 @@ function editSite(name="",clone=false,pane="target") {
     if (first) selectPane(first.closest("[data-section]").dataset.section);
   },true);
   selectPane(pane);
+  $("getSshKey").onclick=()=>{
+    const id=$("siteName").value.trim();
+    if (!/^[\w][\w.-]{0,95}$/.test(id) || id==="__proto__")
+      return siteError("Zuerst eine gültige Standortkennung eintragen.");
+    openEditor("SSH-Schlüssel für Hetzner",`<form id="sshKeyForm" class="edit-section">
+      <p>Der Schlüssel wird unter dieser Standortkennung erzeugt. Du kannst ihn jetzt in Hetzner Robot hinterlegen, bevor du die Storage Box im Toolkit speicherst.</p>
+      ${confirmPassword}
+      <button class="primary">Schlüssel anzeigen</button>
+      </form>`);
+    $("sshKeyForm").onsubmit=e=>{
+      e.preventDefault();
+      runJob({action:"sshKey",kind:"ssh",name:id,current:$("approvePassword").value},job=>{
+        openEditor("Öffentlicher SSH-Schlüssel",`<div class="edit-section">
+          <p>Bei Hetzner Robot unter der Storage Box den Schlüssel hinzufügen. Danach kannst du die Adresse im Standortformular eintragen und speichern.</p>
+          ${siteCommand(job.publicKey)}
+          <button type="button" class="primary" id="backSite">Zurück zum Standort</button>
+          </div>`);
+        $("backSite").onclick=()=>editSite(name,clone,"target");
+      });
+    };
+  };
   function schedule(day) {
     const rate=$("cadence").value;
     $("timeLabel").hidden=["manual","hourly"].includes(rate);
@@ -252,6 +277,7 @@ function editSite(name="",clone=false,pane="target") {
     $("address").required=kind!=="native";
     $("addrLabel").hidden=kind==="native";
     $("rateLabel").hidden=!["ssh","native"].includes(kind);
+    $("sshKeyHelp").hidden=kind!=="ssh";
   }
   function packing() {
     const chunk=$("chunks").value;
