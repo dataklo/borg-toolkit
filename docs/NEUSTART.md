@@ -43,12 +43,14 @@ Der Installer erzeugt eine zufällige Borg-Passphrase in `/etc/borg-toolkit/env`
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 ```
 
-1. Öffne **https://127.0.0.1:8787** und lasse den Tunnel offen. Gib Port 8787 nicht im Netz frei. Der Browser warnt vor dem selbst signierten Zertifikat. Vergleiche den SHA-256-Fingerabdruck mit dem aus der Installation, bevor du Zugangsdaten eingibst. Bei einer Abweichung abbrechen.
+1. Öffne **https://localhost:8787** und lasse den Tunnel offen. Gib Port 8787 nicht im Netz frei. Der Browser warnt vor dem selbst signierten Zertifikat. Vergleiche den SHA-256-Fingerabdruck mit dem aus der Installation, bevor du Zugangsdaten eingibst. Bei einer Abweichung abbrechen.
 2. Gib den Einrichtungscode ein. Wähle ein neues, einzigartiges Webpasswort mit mindestens 16 Zeichen und wiederhole es. Die Anzeige unter dem Eingabefeld gibt sofort Rückmeldung.
 3. Behalte das selbst signierte Zertifikat oder lade ein eigenes mit dem passenden privaten Schlüssel hoch. Bei einem eigenen Hostnamen zuerst die Zuordnung zum SSH-Tunnel einrichten. Beachte die [Hinweise zu PEM-Dateien, Verlängerung und Zugang](../README.md#eigene-zertifikate-und-wiederherstellung-des-zugangs). Nach einem Wechsel erneut anmelden.
 4. Wähle **Quelle einrichten**. Alle Einstellungen für die erste lokale Sicherung sind ab hier im Browser erreichbar.
 
 ![Passwort festlegen und prüfen](einrichtung.png)
+
+Unter **Zugang → Passkeys** kannst du jetzt einen [YubiKey oder anderen Passkey als zweiten Faktor einrichten](../README.md#passkeys-als-zweiter-faktor-ab-rc7).
 
 ## 2. Quellen und Standorte
 

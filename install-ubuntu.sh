@@ -99,6 +99,6 @@ else:
 PY
 echo "HTTPS geprüft. Öffne diesen Tunnel auf deinem Rechner mit deinem SSH-Zugang."
 echo "ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server"
-echo "Öffne https://127.0.0.1:8787 und vergleiche zuerst den SHA-256-Fingerabdruck."
+echo "Öffne https://localhost:8787 und vergleiche zuerst den SHA-256-Fingerabdruck."
 echo "Borg-Passphrase aus /etc/borg-toolkit/env vor dem ersten Backup extern sichern."
 exit 0

@@ -16,7 +16,7 @@ Für diesen Download muss `main` ohne Anmeldung erreichbar sein. Andernfalls ver
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 ```
 
-Öffne **https://127.0.0.1:8787**, vergleiche zuerst den Zertifikatsfingerabdruck und setze das Webpasswort. Sichere die separate Borg-Passphrase aus `/etc/borg-toolkit/env` außerhalb der VM. Die Timer bleiben bis zur Freigabe aus. [Weiter zur ersten Sicherung und Wiederherstellung](docs/NEUSTART.md#webzugang-einrichten).
+Öffne **https://localhost:8787**, vergleiche zuerst den Zertifikatsfingerabdruck und setze das Webpasswort. Sichere die separate Borg-Passphrase aus `/etc/borg-toolkit/env` außerhalb der VM. Die Timer bleiben bis zur Freigabe aus. [Weiter zur ersten Sicherung und Wiederherstellung](docs/NEUSTART.md#webzugang-einrichten).
 
 ## Ressourcen der Backup-VM
 
@@ -50,6 +50,13 @@ sha256sum --check borg-toolkit-ubuntu.run.sha256 && sudo bash -ec 'export DEBIAN
 Der Installer prüft das Paket, schützt bestehende Installationsverzeichnisse und gleichnamige systemd-Units, installiert nach `/opt/borg-toolkit` und prüft den HTTPS-Zugriff. Die Sicherungstimer bleiben zunächst aus. Bei einem abgebrochenen Lauf nach dem Kopieren zuerst den Fehler beheben und dann aus `/opt/borg-toolkit` mit `sudo ./install.sh --web` fortfahren. Ohne Änderungen an der VM lässt sich die eingebettete Prüfsumme über `bash ./borg-toolkit-ubuntu.run --verify` prüfen.
 
 **Bereits geklontes Repository** – Befindet sich der vollständige Checkout außerhalb von `/opt/borg-toolkit` auf der frischen VM, genügt im Repo `sudo bash ./install-ubuntu.sh`. Liegt er bereits unter `/opt/borg-toolkit`, starte dort `sudo ./install.sh --web`. Für bestehende Installationen ist der Ein-Datei-Installer gesperrt.
+
+## Passkeys als zweiter Faktor ab RC7
+
+1. Öffne über denselben SSH-Tunnel **https://localhost:8787/access** oder verwende dauerhaft den DNS-Namen deines Zertifikats. Der Browser muss dem Zertifikat vertrauen. Bei einem selbst signierten Zertifikat prüfe vor dem Import den Fingerabdruck. WebAuthn funktioniert hier nicht über die IP-Adresse.
+2. Unter **Zugang → Passkeys** das aktuelle Passwort und einen Namen eingeben, **Passkey hinzufügen** wählen und den Sicherheitsschlüssel bestätigen. Ein aktueller Browser mit WebAuthn-JSON-Unterstützung ist erforderlich. Ubuntu 26.04 installiert `python3-fido2` über das Web-Setup. Bei älteren Systemen wird mindestens Version 1.1 benötigt.
+3. Ab dem ersten Schlüssel erfordert jede neue Anmeldung Passwort **und** einen registrierten Passkey. Ein FIDO2-YubiKey funktioniert auch ohne gespeichertes Benutzerkonto auf dem Stick. PIN oder Biometrie hängen vom Gerät ab. Registriere möglichst einen Ersatzschlüssel und teste die Anmeldung in einem privaten Browserfenster. Bis zu acht Schlüssel sind möglich.
+4. Zum Entfernen das aktuelle Passwort eingeben und beim jeweiligen Schlüssel **Entfernen** wählen. Das Entfernen des letzten Schlüssels deaktiviert den zweiten Faktor. Vor einem Hostnamenwechsel oder einer Rückkehr zu RC6 und älter die Passkeys entfernen. Bei Verlust aller Schlüssel setzt `sudo /opt/borg-toolkit/bin/web-access.sh reset` den Webzugang einschließlich Passkeys zurück. Sichere den ausgegebenen Einmalcode. Die Backup-Schlüssel bleiben unverändert.
 
 ## Neu in RC6 – E-Mail bei Fehlern
 
@@ -164,7 +171,7 @@ Auf dem eigenen Rechner den SSH-Tunnel öffnen und offen lassen. Ersetze `admin@
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 ```
 
-1. Öffne **https://127.0.0.1:8787**. Der Dienst akzeptiert ausschließlich TLS ab 1.2. Bei der Browserwarnung zuerst den SHA-256-Fingerabdruck mit der Installationsausgabe vergleichen. Bei Abweichung abbrechen.
+1. Öffne **https://localhost:8787**. Der Dienst akzeptiert ausschließlich TLS ab 1.2. Bei der Browserwarnung zuerst den SHA-256-Fingerabdruck mit der Installationsausgabe vergleichen. Bei Abweichung abbrechen.
 2. Gib den Einrichtungscode innerhalb von 24 Stunden ein und lege das Webpasswort fest. Die Prüfung läuft beim Tippen lokal und beim Speichern erneut auf dem Server. Verwende 16 bis 128 Zeichen und mindestens acht verschiedene Zeichen. Unter 22 Zeichen sind drei Zeichentypen nötig. Einfache Wiederholungen und häufige Muster werden abgewiesen. Ein Passwortmanager oder eine lange, einzigartige Passphrase ist empfehlenswert.
 3. Behalte das Zertifikat oder lade ein eigenes hoch. Unter **Zugang** kannst du das Zertifikat und dein Passwort später jederzeit ändern.
 

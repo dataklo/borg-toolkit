@@ -9,7 +9,9 @@ import secrets
 import threading
 import time
 import unicodedata
+from urllib.parse import urlsplit
 
+import passkeys
 import state
 
 COOKIE = "__Host-borg"
@@ -75,7 +77,9 @@ class Access:
     def __init__(self, directory):
         self.path = directory / "account.json"
         self.record = json.loads(self.path.read_bytes())
-        if self.record.get("method") not in ("setup", "scrypt-v1"):
+        self.ceremonies = passkeys.Ceremonies()
+        if (self.record.get("method") not in ("setup", "scrypt-v1", "scrypt-fido2")
+                or (self.record["method"] == "scrypt-fido2") != bool(self.record.get("keys"))):
             raise ValueError("Webzugang beschädigt. Bitte auf dem Server zurücksetzen.")
         self.lock = threading.Lock()
         self.sessions = {}
@@ -119,14 +123,54 @@ class Access:
             raise Rejected
         self.failures.clear()
 
-    def authenticate(self, action, body, session):
+    def manage_key(self, action, body, session, origin):
+        with self.lock:
+            if session not in self.sessions:
+                raise Rejected
+            keys = dict(self.record.get("keys", {}))
+            if action == "register":
+                self.verify(body.get("current"))
+                return self.ceremonies.begin(self.record, origin, session, body.get("name"))
+            if action == "saveKey":
+                key, uid = self.ceremonies.finish(body, origin, session)
+                if uid in keys:
+                    raise ValueError("Schlüssel bereits vorhanden.")
+                keys[uid] = key
+            elif action == "removeKey":
+                self.verify(body.get("current"))
+                if not keys.pop(body.get("id"), None):
+                    raise ValueError("Unbekannter Schlüssel.")
+            else:
+                raise Rejected
+            record = dict(self.record)
+            if keys:
+                record.update(method="scrypt-fido2", keys=keys, rp=urlsplit(origin).hostname)
+            else:
+                record.pop("keys")
+                record.pop("rp")
+                record["method"] = "scrypt-v1"
+            state.atomic(self.path, record)
+            self.record = record
+            self.ceremonies.pending.clear()
+            self.sessions = {session:self.sessions[session]}
+            return {"ok": True}
+
+    def authenticate(self, action, body, session, origin):
         with self.lock:
             if self.pending != (action == "setup"):
                 raise Rejected
             if action == "password" and session not in self.sessions:
                 raise Rejected
-            self.verify(body.get({"setup":"code", "login":"password", "password":"current"}[action]))
-            if action != "login":
+            if action == "assertKey":
+                if not self.record.get("keys"):
+                    raise Rejected
+                self.ceremonies.finish(body, origin)
+            elif action == "login":
+                self.verify(body.get("password"))
+                if self.record.get("keys"):
+                    return self.ceremonies.begin(self.record, origin)
+            else:
+                self.verify(body.get({"setup":"code", "password":"current"}[action]))
                 password = body.get("password")
                 password_check(password)
                 if password != body.get("repeat"):
@@ -134,6 +178,9 @@ class Access:
                 if password == body.get("current") or password == body.get("code"):
                     raise ValueError("Bitte ein neues, eigenes Passwort wählen.")
                 record = password_record(password)
+                if self.record.get("keys"):
+                    record.update(method="scrypt-fido2", keys=self.record["keys"], rp=self.record["rp"])
+                self.ceremonies.pending.clear()
                 state.atomic(self.path, record)
                 self.record = record
                 self.sessions.clear()

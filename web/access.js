@@ -30,7 +30,7 @@ function submit(handler) {
     if (button.disabled) return;
     button.disabled=true;
     showError("");
-    try {await handler();}
+    try {await handler(event.submitter);}
     catch(e){showError(e.message||"Bitte Verbindung prüfen.");}
     finally {button.disabled=false;}
   };
@@ -87,7 +87,8 @@ function credentials(mode) {
     if (!login) values.repeat=byId("repeat").value;
     if (setup) values.code=byId("code").value;
     if (mode==="password") values.current=byId("current").value;
-    await request(mode,values);
+    const result=await request(mode,values);
+    if (login && result.ticket) await useKey(result,false);
     if (login) {
       if (location.hash==="#first") {first=true; finish();}
       else if (location.pathname==="/") location.reload();
@@ -107,7 +108,47 @@ function finish() {
       <a class="primary" id="firstSource" href="/#new-source">Quelle einrichten</a>
       <a class="secondary" href="/#sites">Standorte und Import</a><a href="/">Zur Übersicht</a></div>`;
 }
-function certificate(info) {
+async function useKey({ticket,options},register) {
+  const api=window.PublicKeyCredential;
+  if (!api?.parseCreationOptionsFromJSON || !api?.parseRequestOptionsFromJSON)
+    throw Error("Bitte einen aktuellen Browser mit WebAuthn und ein vertrauenswürdiges HTTPS-Zertifikat verwenden.");
+  const publicKey=register?api.parseCreationOptionsFromJSON(options):api.parseRequestOptionsFromJSON(options);
+  let credential;
+  try {
+    credential=register?await navigator.credentials.create({publicKey}):await navigator.credentials.get({publicKey});
+  } catch {
+    throw Error("Passkey abgebrochen oder nicht verfügbar. Hostname, Zertifikatsvertrauen und Sicherheitsschlüssel prüfen.");
+  }
+  await request(register?"saveKey":"assertKey",{ticket,credential:credential.toJSON()});
+}
+function keysPanel(keys,rp) {
+  step(1);
+  panel.innerHTML=`<h1>Passkeys</h1>
+    <p>${keys.length?"Zweiter Faktor aktiv · "+escapeText(rp):"Nach der Registrierung brauchst du zusätzlich zum Passwort einen deiner Passkeys."}</p>
+    <p>Verwende einen vertrauenswürdigen HTTPS-Zugang über localhost oder deinen DNS-Namen. Registriere möglichst einen zweiten Schlüssel als Reserve.</p>
+    ${location.hostname==="127.0.0.1"?'<p>Für die Registrierung über denselben SSH-Tunnel <a href="https://localhost:'+location.port+'/access">localhost öffnen</a> und erneut anmelden.</p>':""}
+    <form id="form">
+      ${current}
+      <label>Name für neuen Schlüssel<input id="keyName" maxlength="48" placeholder="z. B. YubiKey Büro"></label>
+      <button id="submit" class="primary">Passkey hinzufügen</button>
+      ${keys.map((key,i)=>`<div class="between"><b>${escapeText(key.name)}</b><button type="submit" data-index="${i}">Entfernen</button></div>`).join("")}
+      <button id="back" type="button">Zurück</button></form>`;
+  byId("back").onclick=load;
+  submit(async button=>{
+    const current=byId("current").value;
+    if (button?.dataset.index!==undefined) {
+      if (!confirm(keys.length===1?"Letzten Passkey entfernen und zweiten Faktor deaktivieren?":"Passkey entfernen?")) return;
+      await request("removeKey",{current,id:keys[button.dataset.index].id});
+    } else {
+      const name=byId("keyName").value.trim();
+      if (!name) throw Error("Bitte einen Namen angeben.");
+      await useKey(await request("register",{current,name}),true);
+    }
+    const access=await request("access");
+    keysPanel(access.keys,access.rp);
+  });
+}
+function certificate(info,keys,rp) {
   step(2);
   const self=info.mode==="self";
   panel.innerHTML=`<h1>${first?"HTTPS-Zertifikat":"Zugang und HTTPS"}</h1>
@@ -127,6 +168,7 @@ function certificate(info) {
       </div>${current}<small>Ein Wechsel beendet alle Sitzungen. Prüfe den neuen Fingerabdruck beim Anmelden.</small></div>
     <button class="primary" id="submit">${first?"Weiter zur ersten Sicherung":"Zur Übersicht"}</button>
     ${first?"":'<div class="between"><button type="button" id="changePassword">Passwort ändern</button><button type="button" id="logout">Abmelden</button></div>'}
+    ${first?"":`<button type="button" class="secondary" id="passkeys">Passkeys · ${keys.length||"Einrichten"}</button>`}
     </form>`;
   const mode=()=>byId("form").elements.mode.value;
   byId("current").disabled=true;
@@ -137,6 +179,7 @@ function certificate(info) {
     showError("");
   });
   if (!first) {
+    byId("passkeys").onclick=()=>keysPanel(keys,rp);
     byId("changePassword").onclick=()=>credentials("password");
     byId("logout").onclick=async()=>{await request("logout",{}); location.replace("/");};
   }
@@ -165,7 +208,7 @@ async function load() {
   try {
     const access=await request("access");
     if (access.authenticated && location.hash==="#first") {first=true; finish();}
-    else if (access.authenticated) certificate(access.certificate);
+    else if (access.authenticated) certificate(access.certificate,access.keys,access.rp);
     else {first=access.setup; credentials(first?"setup":"login");}
   } catch {showError("Die Verbindung zum Server ist unterbrochen. Bitte neu laden.");}
 }

@@ -12,7 +12,7 @@ import state
 
 
 TOOLS = ("borgbackup", "rclone", "cifs-utils", "nfs-common", "fuse3", "openssh-client",
-         "python3", "python3-cryptography", "git", "curl", "ca-certificates", "util-linux", "coreutils",
+         "python3", "python3-cryptography", "python3-fido2", "git", "curl", "ca-certificates", "util-linux", "coreutils",
          "hostname", "mount", "passwd", "procps", "gawk", "findutils")
 SCOPES = ("tools", "system")
 VALID_SECONDS = 3600

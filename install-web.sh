@@ -8,6 +8,9 @@ require_root
 if ! /usr/bin/python3 -c 'import cryptography' 2>/dev/null; then
   apt-get install -y python3-cryptography
 fi
+if ! /usr/bin/python3 -c 'import fido2.server' 2>/dev/null && apt-cache show python3-fido2 >/dev/null 2>&1; then
+  apt-get install -y python3-fido2
+fi
 if ! id borg-web >/dev/null 2>&1; then
   useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin borg-web
 fi
@@ -15,7 +18,7 @@ fi
 install -d -o root -g borg-web -m 0710 "$STATE_DIR"
 install -d -o borg-web -g borg-web -m 0700 /var/lib/borg-toolkit-web
 install -d -m 755 /usr/local/lib/borg-toolkit-web
-install -m 644 web/{VERSION,server.py,security.py,tls.py,webctl.py,access.html,access.js,access.css,state.py,mail_alerts.py,jobs.py,targets.py,index.html,app.js,sites.js,manage.js,style.css,storage.svg} /usr/local/lib/borg-toolkit-web/
+install -m 644 web/{VERSION,server.py,security.py,passkeys.py,tls.py,webctl.py,access.html,access.js,access.css,state.py,mail_alerts.py,jobs.py,targets.py,index.html,app.js,sites.js,manage.js,style.css,storage.svg} /usr/local/lib/borg-toolkit-web/
 install -m 644 systemd/{borg-web.service,borg-toolkit-runner.socket,borg-toolkit-runner@.service} /etc/systemd/system/
 bin/web-access.sh init
 sync_dashboard

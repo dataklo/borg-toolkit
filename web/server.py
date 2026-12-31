@@ -104,6 +104,9 @@ class Handler(BaseHTTPRequestHandler):
             result = dict(setup=access.pending, authenticated=logged_in)
             if logged_in:
                 result["certificate"] = self.server.certificate
+                result["keys"] = [{"id": uid, "name": key["name"]}
+                                  for uid, key in access.record.get("keys", {}).items()]
+                result["rp"] = access.record.get("rp")
             return self.reply(200, result)
         if self.path in PUBLIC:
             return self.asset(PUBLIC[self.path])
@@ -131,12 +134,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # Consume bounded requests before rejecting them, otherwise TLS can
         # reset the connection with an unread body and hide the HTTP error.
-        entry = self.path in ("/api/setup", "/api/login")
+        entry = self.path in ("/api/setup", "/api/login", "/api/assertKey")
         try:
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return self.reply(400, {})
-        if not 0 < n <= (4096 if entry else 3 * state.MAX_SIZE):
+        if not 0 < n <= (16384 if self.path == "/api/assertKey" else 4096 if entry else 3 * state.MAX_SIZE):
             return self.reply(413, {})
         raw = self.rfile.read(n)
         if (not self.valid_host() or len(self.headers.get_all("Origin", [])) != 1
@@ -149,14 +152,21 @@ class Handler(BaseHTTPRequestHandler):
         if not entry and not access.active(session):
             return self.reply(401, {})
         if not entry and self.path not in ("/api/settings", "/api/sites", "/api/import", "/api/action",
-                                           "/api/logout", "/api/password", "/api/certificate"):
+                                           "/api/logout", "/api/password", "/api/certificate",
+                                           "/api/register", "/api/saveKey", "/api/removeKey"):
             return self.reply(404, {})
         try:
             request = json.loads(raw)
             if type(request) is not dict:
                 return self.reply(400, {})
+            origin = self.headers["Origin"]
+            action = self.path.split("/")[-1]
+            if self.path in ("/api/register", "/api/saveKey", "/api/removeKey"):
+                return self.reply(200, access.manage_key(action, request, session, origin))
             if entry or self.path == "/api/password":
-                token = access.authenticate(self.path.split("/")[-1], request, session)
+                token = access.authenticate(action, request, session, origin)
+                if isinstance(token, dict):
+                    return self.reply(200, token)
                 return self.reply(200, {"ok": True}, cookie=token)
             if self.path == "/api/logout":
                 access.logout(session)
@@ -173,8 +183,11 @@ class Handler(BaseHTTPRequestHandler):
                                       cert=request.get("cert"), key=request.get("key"))
                     else:
                         raise ValueError("Zertifikat auswählen.")
+                    if access.record.get("rp") not in (None, "localhost", record["host"]):
+                        raise ValueError("Vor dem Hostwechsel zuerst die Passkeys entfernen.")
                     self.server.transport = tls.replace(self.server.directory, record)
                     access.sessions.clear()
+                    access.ceremonies.pending.clear()
                 return self.reply(200, self.server.certificate, cookie="")
             if self.path == "/api/action":
                 if request.get("action") in (*jobs.PROVISION, "installToolkit", "mailSave", "mailTest"):
