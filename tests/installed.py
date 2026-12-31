@@ -151,7 +151,12 @@ subprocess.run(["bash", str(root/"install-web.sh")], cwd=root, check=True,
                stdout=subprocess.DEVNULL)
 web_uid = pwd.getpwnam("borg-web").pw_uid
 assert settings_path.stat().st_uid == web_uid and settings_path.stat().st_mode & 0o777 == 0o600
-status, _, header = web_client.post(host, context, "/api/login", dict(password=password))
+for _ in range(40):
+    try:
+        status, _, header = web_client.post(host, context, "/api/login", dict(password=password))
+        break
+    except (ConnectionRefusedError, TimeoutError):
+        time.sleep(0.25)
 assert status == 200
 prefs = state.preferences()
 updated = dict(prefs, hours=prefs.get("hours", 26)+1)
