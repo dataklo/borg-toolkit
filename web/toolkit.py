@@ -101,7 +101,7 @@ def install(revision, base):
             staged = Path(tmp)/"candidate"
             prepare(staged, revision, base)
             staged.rename(cache)
-        if cache.is_symlink() or identity(cache) != revision or not (cache/"web/toolkit.py").is_file():
+        if cache.is_symlink() or identity(cache) != revision or not (cache/"web/toolkit.py").is_file() or not (cache/"web/UPDATE_V1").is_file():
             raise ValueError("Ungültige Zielversion.")
         for path in (ROOT, cache):
             for file in [path, *path.rglob("*")]:

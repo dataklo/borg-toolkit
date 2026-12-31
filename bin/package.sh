@@ -8,7 +8,7 @@ trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/borg-toolkit"
 files=(.gitattributes .gitignore .github/workflows/checks.yml LICENSE README.md env.example
        ./*.sh bin/*.sh lib/*.sh systemd/*.service systemd/*.timer systemd/*.socket
-       web/VERSION web/*.py web/*.html web/*.js web/*.css web/*.svg
+       web/VERSION web/UPDATE_V1 web/*.py web/*.html web/*.js web/*.css web/*.svg
        docs/*.png docs/*.md maintenance/TODO.md tests/*.sh tests/*.py)
 tar -cf - -- "${files[@]}" | tar -xf - -C "$stage/borg-toolkit"
 if [[ -e .git ]]; then

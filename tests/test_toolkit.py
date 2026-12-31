@@ -37,6 +37,7 @@ class ToolkitTest(unittest.TestCase):
         self.commit(4)
         for folder in (self.repo, self.root):
             (folder/"web/toolkit.py").touch()
+            (folder/"web/UPDATE_V1").touch()
         self.base = self.commit(5)
         (self.root/"REVISION").write_text(self.base)
         (self.root/"web/VERSION").write_text("2.0.0-rc.5")

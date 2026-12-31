@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Keep generated Python caches out of the root-owned program tree.
+export PYTHONDONTWRITEBYTECODE=1
 
 umask 077
 

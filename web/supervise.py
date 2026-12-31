@@ -63,7 +63,7 @@ def choices(directory, head):
     # Only first-parent commits with the HTTPS-capable updater can switch back.
     rows = []
     for revision in git("rev-list", "--first-parent", "-30", head, directory=directory).splitlines():
-        if not git("ls-tree", "--name-only", revision, "web/toolkit.py", directory=directory):
+        if not git("ls-tree", "--name-only", revision, "web/UPDATE_V1", directory=directory):
             continue
         version = git("show", revision+":web/VERSION", directory=directory)
         if VERSION.fullmatch(version):
