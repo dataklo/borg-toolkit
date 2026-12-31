@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
   cores=2
   stagger=5
   threshold=100
+  unset SECONDS  # Do not let real elapsed time affect the simulated clock.
   SECONDS=0
   previous_start=0
   seen=""

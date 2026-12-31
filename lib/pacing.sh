@@ -15,7 +15,7 @@ read_load(){
 # workers is the associative array of child PIDs owned by backup.sh.
 # shellcheck disable=SC2154
 pace_workers(){
-  local next=$1 pid running reason last_reason="" load until=0
+  local next=$1 pid running reason last_reason="" load at_limit until=0
   if (( !stagger && !threshold )); then return; fi
   while (( ${#workers[@]} )); do
     running=0
@@ -27,7 +27,12 @@ pace_workers(){
     if (( SECONDS - previous_start < stagger * 60 )); then
       reason=stagger
       until=$(( $(date +%s) + stagger*60 - SECONDS + previous_start ))
-    elif (( threshold )) && awk -v load="$load" -v limit="$threshold" -v cores="$cores" 'BEGIN {exit !(100 * load >= limit * cores)}'; then
+    elif (( threshold )); then
+      # GNU awk reserves "load". Keep evaluation errors distinct from low load.
+      [[ "$load" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Invalid CPU load"
+      at_limit=$(LC_ALL=C awk -v current_load="$load" -v limit="$threshold" -v cores="$cores" \
+        'BEGIN {print (100 * current_load >= limit * cores)}') || die "CPU load comparison failed"
+      if [[ "$at_limit" == 0 ]]; then break; fi
       reason=load
       until=0
     else
