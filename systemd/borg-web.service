@@ -18,7 +18,9 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=127.0.0.0/8 192.168.0.0/16
 CapabilityBoundingSet=
 RestrictSUIDSGID=yes
 

@@ -1,10 +1,11 @@
-"""HTTPS for the loopback dashboard. All PEM material stays in the private directory."""
+"""HTTPS for the LAN dashboard. All PEM material stays in the private directory."""
 from datetime import datetime, timedelta, timezone
 import ipaddress
 import json
 import re
 import ssl
 import tempfile
+import subprocess
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -15,6 +16,20 @@ import state
 
 LOCAL = {"localhost", "127.0.0.1"}
 UTC = timezone.utc
+
+
+LAN = ipaddress.IPv4Network("192.168.0.0/16")
+
+
+def lan_addresses():
+    try:
+        output = subprocess.check_output(["/usr/sbin/ip", "-j", "-4", "address", "show"],
+                                         timeout=3, stderr=subprocess.DEVNULL)
+        addresses = {ipaddress.IPv4Address(item["local"]) for interface in json.loads(output)
+                     for item in interface["addr_info"] if item.get("family") == "inet"}
+        return sorted(ip for ip in addresses if ip in LAN)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return []
 
 
 def self_signed():
@@ -28,7 +43,8 @@ def self_signed():
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
             .add_extension(x509.SubjectAlternativeName([
                 x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
-                x509.IPAddress(ipaddress.ip_address("::1"))]), critical=False)
+                x509.IPAddress(ipaddress.ip_address("::1")),
+                *(x509.IPAddress(ip) for ip in lan_addresses())]), critical=False)
             .sign(key, hashes.SHA256()))
     return dict(mode="self", host="127.0.0.1",
                 cert=cert.public_bytes(serialization.Encoding.PEM).decode(),

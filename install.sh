@@ -15,7 +15,7 @@ if [[ -f /etc/os-release ]] && grep -qx 'ID=ubuntu' /etc/os-release && ! apt-cac
   add-apt-repository --no-update -y universe
   apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
 fi
-apt-get install -y hostname mount passwd procps gawk findutils git borgbackup rclone cifs-utils nfs-common fuse3 curl ca-certificates openssh-client util-linux coreutils python3 python3-cryptography
+apt-get install -y iproute2 hostname mount passwd procps gawk findutils git borgbackup rclone cifs-utils nfs-common fuse3 curl ca-certificates openssh-client util-linux coreutils python3 python3-cryptography
 
 umask 077
 install -d -m 0700 /etc/borg-toolkit

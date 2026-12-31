@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-if __name__ != "__main__" or sys.argv[1:] != ["--disposable-vm"]:
+if __name__ != "__main__" or sys.argv[1:] not in (["--disposable-vm"], ["--disposable-vm", "--lan"]):
     raise SystemExit("Only run in a disposable VM")
 
 def report_failure(kind, error, trace):
@@ -31,7 +31,26 @@ import targets
 host = "127.0.0.1:8787"
 record = json.loads(Path("/var/lib/borg-toolkit-web/private/tls.json").read_bytes())
 context = ssl.create_default_context(cadata=record["cert"])
-password, auth = web_client.setup(host, context, code)
+if "--lan" in sys.argv:
+    lan = "192.168.241.17:8787"
+    conn = http.client.HTTPSConnection(lan, context=context, timeout=5,
+                                       source_address=("192.168.242.18", 0))
+    conn.request("GET", "/api/access")
+    response = conn.getresponse()
+    assert response.status == 200 and json.load(response)["setup"]
+    conn.close()
+    conn = http.client.HTTPSConnection(lan, context=context, timeout=3,
+                                       source_address=("192.0.2.19", 0))
+    try:
+        conn.connect()
+    except (TimeoutError, ConnectionResetError, ssl.SSLEOFError):
+        pass
+    else:
+        raise AssertionError("Unexpected TLS connection from outside LAN")
+    finally:
+        conn.close()
+    print("LAN HTTPS, IP SAN and non-LAN rejection OK")
+password, auth = web_client.setup(lan if "--lan" in sys.argv else host, context, code)
 
 
 def read(path):

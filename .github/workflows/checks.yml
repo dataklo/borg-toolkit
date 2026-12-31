@@ -40,13 +40,16 @@ jobs:
           if bash "$RUNNER_TEMP/broken.run" --verify; then exit 1; fi
       - name: Install on a fresh VM and exercise the real services over HTTPS
         run: |
+          sudo ip addr add 192.168.241.17/32 dev lo
+          sudo ip addr add 192.168.242.18/32 dev lo
+          sudo ip addr add 192.0.2.19/32 dev lo
           umask 077
           if ! sudo bash "$RUNNER_TEMP/borg-toolkit-ubuntu.run" > "$RUNNER_TEMP/install.log"; then
             grep -v 'Einrichtungscode' "$RUNNER_TEMP/install.log" | tail -25
             exit 1
           fi
           if sudo bash "$RUNNER_TEMP/borg-toolkit-ubuntu.run" >/dev/null; then exit 1; fi
-          sudo /usr/bin/python3 -B tests/installed.py --disposable-vm < "$RUNNER_TEMP/install.log"
+          sudo /usr/bin/python3 -B tests/installed.py --disposable-vm --lan < "$RUNNER_TEMP/install.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:

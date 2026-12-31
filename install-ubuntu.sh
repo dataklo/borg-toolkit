@@ -97,8 +97,8 @@ for attempt in range(20):
 else:
     raise SystemExit("HTTPS nicht erreichbar. Bitte journalctl -u borg-web.service prüfen.")
 PY
-echo "HTTPS geprüft. Öffne diesen Tunnel auf deinem Rechner mit deinem SSH-Zugang."
+echo "HTTPS geprüft. Öffne die oben angezeigte LAN-Adresse auf Port 8787 und prüfe den SHA-256-Fingerabdruck."
+echo "Optionaler SSH-Tunnel für https://localhost:8787"
 echo "ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server"
-echo "Öffne https://localhost:8787 und vergleiche zuerst den SHA-256-Fingerabdruck."
 echo "Borg-Passphrase aus /etc/borg-toolkit/env vor dem ersten Backup extern sichern."
 exit 0

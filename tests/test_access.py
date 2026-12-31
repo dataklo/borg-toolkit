@@ -55,6 +55,23 @@ def issued_certificate():
                            mode="custom", host=host)
 
 
+class LanPolicy(unittest.TestCase):
+    def test_endpoints(self):
+        from unittest.mock import Mock
+        request = Mock()
+        for local, peer, expected in [
+            ("192.168.1.4", "192.168.255.254", True),
+            ("192.168.1.4", "192.168.0.1", True),
+            ("192.168.1.4", "192.169.0.1", False),
+            ("192.168.1.4", "10.1.2.3", False),
+            ("172.16.0.1", "192.168.1.4", False),
+            ("127.0.0.1", "192.168.1.4", False),
+            ("127.0.0.1", "127.0.0.1", True),
+        ]:
+            request.getsockname.return_value = (local, 8787)
+            self.assertEqual(server.Dashboard.verify_request(None, request, (peer, 5000)), expected)
+
+
 class WebAccess(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

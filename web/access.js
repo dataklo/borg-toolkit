@@ -164,7 +164,7 @@ function certificate(info,keys,rp) {
         <label>Hostname im Zertifikat<input id="hostname" value="${escapeText(location.hostname)}" placeholder="backup.example.org"></label>
         <label>Zertifikat mit Zwischenzertifikaten (PEM)<input type="file" id="cert"></label>
         <label>Privater Schlüssel (PEM, unverschlüsselt)<input type="file" id="key"></label>
-        <small>Der Hostname muss auf den SSH-Tunnel zeigen. Wähle nur Dateien von einem vertrauenswürdigen Gerät.</small>
+        <small>Der Hostname muss auf die LAN-Adresse oder den SSH-Tunnel zeigen. Wähle nur Dateien von einem vertrauenswürdigen Gerät.</small>
       </div>${current}<small>Ein Wechsel beendet alle Sitzungen. Prüfe den neuen Fingerabdruck beim Anmelden.</small></div>
     <button class="primary" id="submit">${first?"Weiter zur ersten Sicherung":"Zur Übersicht"}</button>
     ${first?"":'<div class="between"><button type="button" id="changePassword">Passwort ändern</button><button type="button" id="logout">Abmelden</button></div>'}
@@ -196,7 +196,7 @@ function certificate(info,keys,rp) {
     }
     const result=await request("certificate",values);
     const target=new URL(location.href);
-    target.hostname=result.host;
+    if (mode()!=="self") target.hostname=result.host;
     target.pathname=first?"/access":"/";
     target.hash=first?"first":"";
     panel.innerHTML=`<h1>Zertifikat gewechselt</h1><p>Öffne die neue Adresse und melde dich erneut an. Vergleiche bei einer Browserwarnung den Fingerabdruck.</p>

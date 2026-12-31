@@ -1,5 +1,6 @@
-"""Loopback-only dashboard. No Borg access, shell commands or arbitrary file serving."""
+"""LAN and loopback dashboard. No Borg access, shell commands or arbitrary file serving."""
 import argparse
+import ipaddress
 import re
 import ssl
 from http.cookies import SimpleCookie, CookieError
@@ -79,8 +80,10 @@ class Handler(BaseHTTPRequestHandler):
     def valid_host(self):
         host = self.headers.get("Host", "").lower()
         match = re.fullmatch(r"([a-z0-9.-]+)(?::([0-9]{1,5}))?", host)
+        local = self.connection.getsockname()[0]
+        allowed = tls.LOCAL if local == "127.0.0.1" else {local}
         return bool(len(self.headers.get_all("Host", [])) == 1 and match and
-                    match[1] in tls.LOCAL | {self.server.certificate["host"]} and
+                    match[1] in allowed | ({self.server.certificate["host"]} - tls.LOCAL) and
                     (not match[2] or 1 <= int(match[2]) <= 65535))
 
     def session(self):
@@ -244,6 +247,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Dashboard(ThreadingHTTPServer):
+    def verify_request(self, request, client_address):
+        # Check both socket endpoints before spawning a worker or negotiating TLS.
+        peer = ipaddress.IPv4Address(client_address[0])
+        local = ipaddress.IPv4Address(request.getsockname()[0])
+        if local == ipaddress.IPv4Address("127.0.0.1"):
+            return peer.is_loopback
+        return local in tls.LAN and peer in tls.LAN
+
     @property
     def certificate(self):
         return self.transport[1]
@@ -258,10 +269,10 @@ class Dashboard(ThreadingHTTPServer):
             return
 
 
-def create_server(port, directory):
+def create_server(port, directory, *, lan=False):
     access = security.Access(directory)
     transport = tls.load(directory)
-    server = Dashboard(("127.0.0.1", port), Handler)
+    server = Dashboard(("0.0.0.0" if lan else "127.0.0.1", port), Handler)
     server.access = access
     server.directory = directory
     server.transport = transport
@@ -272,5 +283,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8787)
     options = parser.parse_args()
-    with create_server(options.port, security.PRIVATE) as httpd:
+    with create_server(options.port, security.PRIVATE, lan=True) as httpd:
         httpd.serve_forever()

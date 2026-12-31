@@ -24,6 +24,8 @@ def main():
     else:
         _, info = tls.load(directory)
     print(f"Weboberfläche https://{info['host']}:8787")
+    for address in tls.lan_addresses():
+        print(f"LAN https://{address}:8787")
     print("Zertifikat SHA-256", info["fingerprint"])
     if args.action in ("init", "reset"):
         legacy = sys.stdin.read(256).strip() if args.action == "init" else None

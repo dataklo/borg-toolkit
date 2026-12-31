@@ -26,4 +26,4 @@ systemctl daemon-reload
 systemctl enable --now borg-toolkit-runner.socket
 systemctl enable borg-web.service
 systemctl restart borg-web.service
-echo "Nur HTTPS über den SSH-Tunnel. Fingerabdruck vor der ersten Anmeldung vergleichen."
+echo "HTTPS im LAN 192.168.0.0/16 und lokal über Port 8787. Fingerabdruck vor der ersten Anmeldung vergleichen."

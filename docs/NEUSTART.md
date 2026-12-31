@@ -37,15 +37,9 @@ Notiere dir den SHA-256-Fingerabdruck und den **Einrichtungscode** aus der Termi
 
 Der Installer erzeugt eine zufällige Borg-Passphrase in `/etc/borg-toolkit/env`. Sichere `BORG_PASSPHRASE` **vor der ersten Sicherung** im Passwortmanager und unabhängig von der VM. Das Login-Passwort legst du gleich separat fest. Die Passphrase und der Einrichtungscode gehören weder in Screenshots noch in Tickets.
 
-Öffne auf deinem eigenen Rechner einen Tunnel. Ersetze den Benutzernamen und den Hostnamen.
-
-```bash
-ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
-```
-
-1. Öffne **https://localhost:8787** und lasse den Tunnel offen. Gib Port 8787 nicht im Netz frei. Der Browser warnt vor dem selbst signierten Zertifikat. Vergleiche den SHA-256-Fingerabdruck mit dem aus der Installation, bevor du Zugangsdaten eingibst. Bei einer Abweichung abbrechen.
+1. Öffne die angezeigte LAN-Adresse, etwa **https://192.168.1.50:8787**. Client und Server müssen im Netz `192.168.0.0/16` liegen. Der Browser warnt vor dem selbst signierten Zertifikat. Vergleiche den SHA-256-Fingerabdruck mit dem aus der Installation, bevor du Zugangsdaten eingibst. Bei einer Abweichung abbrechen.
 2. Gib den Einrichtungscode ein. Wähle ein neues, einzigartiges Webpasswort mit mindestens 16 Zeichen und wiederhole es. Die Anzeige unter dem Eingabefeld gibt sofort Rückmeldung.
-3. Behalte das selbst signierte Zertifikat oder lade ein eigenes mit dem passenden privaten Schlüssel hoch. Bei einem eigenen Hostnamen zuerst die Zuordnung zum SSH-Tunnel einrichten. Beachte die [Hinweise zu PEM-Dateien, Verlängerung und Zugang](../README.md#eigene-zertifikate-und-wiederherstellung-des-zugangs). Nach einem Wechsel erneut anmelden.
+3. Behalte das selbst signierte Zertifikat oder lade ein eigenes mit dem passenden privaten Schlüssel hoch. Bei einem eigenen Hostnamen zuerst die Zuordnung zur LAN-IP oder zum SSH-Tunnel einrichten. Beachte die [Hinweise zu PEM-Dateien, Verlängerung und Zugang](../README.md#eigene-zertifikate-und-wiederherstellung-des-zugangs). Nach einem Wechsel erneut anmelden.
 4. Wähle **Quelle einrichten**. Alle Einstellungen für die erste lokale Sicherung sind ab hier im Browser erreichbar.
 
 ![Passwort festlegen und prüfen](einrichtung.png)

@@ -10,13 +10,9 @@ sudo bash -ec 'test ! -e /opt/borg-toolkit && test ! -e /etc/borg-toolkit || { e
 
 Für diesen Download muss `main` ohne Anmeldung erreichbar sein. Andernfalls verwende den [Ein-Datei-Installer](#alternative-mit-vorab-heruntergeladenem-installer). Als root kannst du das führende `sudo` weglassen. Alternativ [bootstrap-ubuntu.sh](bootstrap-ubuntu.sh) herunterladen und mit `sudo bash bootstrap-ubuntu.sh` starten. Der Installer verwendet `/opt/borg-toolkit`. Bei einem erforderlichen Neustart zeigt `/run/reboot-required` dies an. Ein Neustart erfolgt nicht automatisch.
 
-**Erste Anmeldung** – Einrichtungscode und SHA-256-Fingerabdruck aus der Ausgabe sichern. Öffne auf deinem Rechner mit deinem SSH-Zugang den Tunnel und lasse ihn offen.
+**Erste Anmeldung im LAN** – Öffne die bei der Installation angezeigte Adresse, zum Beispiel **https://192.168.1.50:8787**. Ersetze die Beispiel-IP durch die Adresse deiner VM. Client und Server müssen im Bereich `192.168.0.0/16` liegen. Bei aktiver UFW kannst du gezielt `sudo ufw allow from 192.168.0.0/16 to 192.168.1.50 port 8787 proto tcp` erlauben. Keine Portweiterleitung oder vorgeschalteten Proxys einrichten, da deren Quelladresse sonst als Client gilt.
 
-```bash
-ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
-```
-
-Öffne **https://localhost:8787**, vergleiche zuerst den Zertifikatsfingerabdruck und setze das Webpasswort. Sichere die separate Borg-Passphrase aus `/etc/borg-toolkit/env` außerhalb der VM. Die Timer bleiben bis zur Freigabe aus. [Weiter zur ersten Sicherung und Wiederherstellung](docs/NEUSTART.md#webzugang-einrichten).
+Vergleiche zuerst den SHA-256-Fingerabdruck mit der Installationsausgabe. Gib den Einrichtungscode ein und setze das Webpasswort. Sichere die separate Borg-Passphrase aus `/etc/borg-toolkit/env` außerhalb der VM. Die Timer bleiben bis zur Freigabe aus. [Weiter zur ersten Sicherung und Wiederherstellung](docs/NEUSTART.md#webzugang-einrichten).
 
 ## Ressourcen der Backup-VM
 
@@ -53,7 +49,7 @@ Der Installer prüft das Paket, schützt bestehende Installationsverzeichnisse u
 
 ## Passkeys als zweiter Faktor ab RC7
 
-1. Öffne über denselben SSH-Tunnel **https://localhost:8787/access** oder verwende dauerhaft den DNS-Namen deines Zertifikats. Der Browser muss dem Zertifikat vertrauen. Bei einem selbst signierten Zertifikat prüfe vor dem Import den Fingerabdruck. WebAuthn funktioniert hier nicht über die IP-Adresse.
+1. Öffne über den [optionalen SSH-Tunnel](#installation-und-anmeldung) **https://localhost:8787/access** oder verwende dauerhaft den DNS-Namen deines Zertifikats. Der Browser muss dem Zertifikat vertrauen. Bei einem selbst signierten Zertifikat prüfe vor dem Import den Fingerabdruck. WebAuthn funktioniert hier nicht über die IP-Adresse.
 2. Unter **Zugang → Passkeys** das aktuelle Passwort und einen Namen eingeben, **Passkey hinzufügen** wählen und den Sicherheitsschlüssel bestätigen. Ein aktueller Browser mit WebAuthn-JSON-Unterstützung ist erforderlich. Ubuntu 26.04 installiert `python3-fido2` über das Web-Setup. Bei älteren Systemen wird mindestens Version 1.1 benötigt.
 3. Ab dem ersten Schlüssel erfordert jede neue Anmeldung Passwort **und** einen registrierten Passkey. Ein FIDO2-YubiKey funktioniert auch ohne gespeichertes Benutzerkonto auf dem Stick. PIN oder Biometrie hängen vom Gerät ab. Registriere möglichst einen Ersatzschlüssel und teste die Anmeldung in einem privaten Browserfenster. Bis zu acht Schlüssel sind möglich.
 4. Zum Entfernen das aktuelle Passwort eingeben und beim jeweiligen Schlüssel **Entfernen** wählen. Das Entfernen des letzten Schlüssels deaktiviert den zweiten Faktor. Vor einem Hostnamenwechsel oder einer Rückkehr zu RC6 und älter die Passkeys entfernen. Bei Verlust aller Schlüssel setzt `sudo /opt/borg-toolkit/bin/web-access.sh reset` den Webzugang einschließlich Passkeys zurück. Sichere den ausgegebenen Einmalcode. Die Backup-Schlüssel bleiben unverändert.
@@ -165,13 +161,13 @@ sudo ./install.sh --web
 sudo systemctl status borg-web.service borg-toolkit-runner.socket --no-pager
 ```
 
-Auf dem eigenen Rechner den SSH-Tunnel öffnen und offen lassen. Ersetze `admin@backup-server` durch deinen SSH-Zugang. Die Weboberfläche lauscht nur auf `127.0.0.1:8787`. Gib den Port nicht im Netz frei.
+Ab RC8 geht der Zugriff direkt über die LAN-IP. Neue selbst signierte Zertifikate enthalten die beim Erstellen erkannten 192.168-Adressen. Nach einem IP-Wechsel oder einem Update von RC7 bei Bedarf mit `sudo /opt/borg-toolkit/bin/web-access.sh self-signed` neu erstellen und den neuen Fingerabdruck prüfen. Der Befehl ersetzt auch ein eigenes Zertifikat. Für Passkeys einen vertrauenswürdigen DNS-Namen im LAN oder optional diesen SSH-Tunnel verwenden.
 
 ```bash
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 ```
 
-1. Öffne **https://localhost:8787**. Der Dienst akzeptiert ausschließlich TLS ab 1.2. Bei der Browserwarnung zuerst den SHA-256-Fingerabdruck mit der Installationsausgabe vergleichen. Bei Abweichung abbrechen.
+1. Öffne die LAN-Adresse oder mit Tunnel **https://localhost:8787**. Der Dienst akzeptiert ausschließlich TLS ab 1.2. Bei der Browserwarnung zuerst den SHA-256-Fingerabdruck mit der Installationsausgabe vergleichen. Bei Abweichung abbrechen.
 2. Gib den Einrichtungscode innerhalb von 24 Stunden ein und lege das Webpasswort fest. Die Prüfung läuft beim Tippen lokal und beim Speichern erneut auf dem Server. Verwende 16 bis 128 Zeichen und mindestens acht verschiedene Zeichen. Unter 22 Zeichen sind drei Zeichentypen nötig. Einfache Wiederholungen und häufige Muster werden abgewiesen. Ein Passwortmanager oder eine lange, einzigartige Passphrase ist empfehlenswert.
 3. Behalte das Zertifikat oder lade ein eigenes hoch. Unter **Zugang** kannst du das Zertifikat und dein Passwort später jederzeit ändern.
 
@@ -181,7 +177,7 @@ Das Webpasswort wird als gesalzener scrypt-Hash gespeichert. Fünf Fehlversuche 
 
 ### Eigene Zertifikate und Wiederherstellung des Zugangs
 
-Das selbst signierte Zertifikat gilt für ein Jahr. Bei einem eigenen Zertifikat unter **Zugang → Eigenes Zertifikat verwenden** den Hostnamen, die PEM-Kette mit Serverzertifikat zuerst und den passenden unverschlüsselten privaten PEM-Schlüssel angeben. Der Hostname muss im Zertifikat als SAN enthalten sein und auf deinem Rechner zum Tunnel führen, etwa über `127.0.0.1 backup.example.org` in der lokalen Hosts-Datei. Danach `https://backup.example.org:8787` verwenden. Der Dienst prüft Zeitraum und Namen des Serverzertifikats sowie das Schlüsselpaar. Der Browser prüft die Vertrauenskette. Nach dem Wechsel neu anmelden.
+Das selbst signierte Zertifikat gilt für ein Jahr. Bei einem eigenen Zertifikat unter **Zugang → Eigenes Zertifikat verwenden** den Hostnamen, die PEM-Kette mit Serverzertifikat zuerst und den passenden unverschlüsselten privaten PEM-Schlüssel angeben. Der Hostname muss im Zertifikat als SAN enthalten sein und im LAN zur VM oder auf deinem Rechner zum Tunnel führen, etwa über `127.0.0.1 backup.example.org` in der lokalen Hosts-Datei. Danach `https://backup.example.org:8787` verwenden. Der Dienst prüft Zeitraum und Namen des Serverzertifikats sowie das Schlüsselpaar. Der Browser prüft die Vertrauenskette. Nach dem Wechsel neu anmelden.
 
 Das Dashboard weist 30 Tage vor Ablauf auf die Erneuerung hin. Ein hochgeladenes oder lokal eingespieltes Zertifikat wird als private Kopie gespeichert. Nach jeder Erneuerung erneut einspielen, z. B. aus einem lokalen ACME-Deploy-Hook. Ein fehlendes, ungültiges oder abgelaufenes Zertifikat verhindert den Dienststart. Folgende Befehle sind unabhängig voneinander auf der VM nutzbar.
 
