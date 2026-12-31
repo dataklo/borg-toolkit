@@ -10,6 +10,12 @@ arch="$3"
 path="$4"
 case "$action" in
   sync) sync_dashboard; exit ;;
+  installToolkit)
+    exec 9>>"$STATE_DIR/backup.lock"
+    flock -n 9 || die "Sicherung läuft"
+    exec 8>>"$STATE_DIR/supervise.lock"
+    flock -n 8 || die "Überwachung läuft"
+    exec python3 -B web/toolkit.py "$arch" "$path" ;;
   packages) exec python3 web/packages.py packages ;;
   applyPackages) exec python3 web/packages.py applyPackages "$arch" "$path" ;;
   monitor|updates|safetest) exec bin/supervise.sh "$action" "$name" ;;

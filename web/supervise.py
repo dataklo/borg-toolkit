@@ -59,6 +59,19 @@ def git_status(history, local, remote, checkout):
     return "diverged"
 
 
+def choices(directory, head):
+    # Only first-parent commits with the HTTPS-capable updater can switch back.
+    rows = []
+    for revision in git("rev-list", "--first-parent", "-30", head, directory=directory).splitlines():
+        if not git("ls-tree", "--name-only", revision, "web/toolkit.py", directory=directory):
+            continue
+        version = git("show", revision+":web/VERSION", directory=directory)
+        if VERSION.fullmatch(version):
+            rows.append(dict(revision=revision, version=version,
+                             date=git("show", "-s", "--format=%cs", revision, directory=directory)))
+    return rows
+
+
 def version_check():
     """Use one Git transport, including for private repositories and deploy keys."""
     checkout = (ROOT / ".git").exists()
@@ -83,7 +96,8 @@ def version_check():
         remote = git("rev-parse", "--verify", "FETCH_HEAD", directory=work)
         if not HEX.fullmatch(remote):
             raise ValueError("Keine gültige Git-Revision.")
-        result = dict(local=local[:10], remote=remote[:10], checkout=checkout)
+        result = dict(local=local[:10], remote=remote[:10], checkout=checkout,
+                      base=local, head=remote, choices=choices(work, remote))
         if checkout:
             result["modified"] = bool(git("status", "--porcelain"))
         try:

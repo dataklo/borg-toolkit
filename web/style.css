@@ -443,3 +443,5 @@ progress.critical {accent-color:#db4d4d}
 #approveSite code, .site-status small {overflow-wrap:anywhere}
 .site-status [data-activate] {margin-top:10px;width:100%}
 #certificateWarning:not([hidden]) {display:block;margin-bottom:16px;padding:12px 16px;border-radius:10px;background:#fff2cf;color:#88420a}
+#toolkitForm {grid-template-columns:minmax(0,1fr)}
+#toolkitRevision {width:100%}

@@ -29,7 +29,17 @@ Der Installer prüft das Paket, schützt bestehende Installationsverzeichnisse u
 
 **Bereits geklontes Repository** – Befindet sich der vollständige Checkout außerhalb von `/opt/borg-toolkit` auf der frischen VM, genügt im Repo `sudo bash ./install-ubuntu.sh`. Liegt er bereits unter `/opt/borg-toolkit`, starte dort `sudo ./install.sh --web`. Für bestehende Installationen ist der Ein-Datei-Installer gesperrt.
 
-## Neu in 2.0.0-rc.4
+## Version auswählen und zurückwechseln ab RC5
+
+Unter **Systemcheck → Borg Toolkit → Nach Updates suchen** prüfst du den privaten GitHub-Hauptzweig. Unter **Version auswählen** wählst du den neuesten Stand oder eine bestimmte frühere Revision anhand von Version, Datum und Git-Kürzel. Die Auswahl zeigt kompatible Stände mit Web-Updater unter den letzten 30 Hauptzweig-Commits. RC4 und ältere Versionen haben keinen Web-Updater und sind ausgeschlossen. Gibt es keinen anderen kompatiblen Stand, erscheint nur die Prüfung.
+
+1. Sichere vorab die Konfiguration. Prüfe den Zielstand und bestätige mit Webpasswort und Häkchen. Der Dienst akzeptiert eine GitHub-Auswahl für eine Stunde und prüft erneut, ob sich `main` verändert hat. Eine Installation erfolgt nur auf deinen Auftrag. Du kannst beliebig lange beim gewählten Stand bleiben.
+2. Während des Wechsels sind Backups gesperrt. Der Webdienst startet neu. Melde dich anschließend erneut an und prüfe den Auftragsstatus. Bei fehlgeschlagener Aktivierung versucht der Dienst automatisch, die bisherige Fassung wieder zu starten.
+3. Bei einem Fehler in der neuen Version unter **Version auswählen → Zurück zur vorherigen Version** wechseln. Dafür genügt die lokal gesicherte Fassung. Frühere Programmverzeichnisse bleiben unter `/opt/.borg-toolkit-versions` und benötigen Platz. Archive, Einstellungen, Datenmigrationen und APT-Pakete werden nicht zurückgesetzt.
+
+Die Webinstallation benötigt eine unveränderte, root gehörende Installation ohne symbolische Links oder fremde Schreibrechte. Git-Zugriff siehe [Toolkit- und Systemupdates](#toolkit--und-systemupdates). Nur vertrauenswürdige Änderungen auf `main` zulassen, da der Server den ausgewählten Code mit root-Rechten installiert. Bei bestehenden RC4-Checkouts zunächst einmal `sudo ./update.sh` ausführen. Für eine RC4-Paketinstallation die geprüfte neue Paketversion separat entpacken, im Wartungsfenster ohne laufende Jobs das alte Programmverzeichnis sichern und ersetzen und unter `/opt/borg-toolkit` mit `sudo ./bin/install-units.sh` die Dienste aktualisieren.
+
+## HTTPS und Einrichtung seit 2.0.0-rc.4
 
 Die Weboberfläche ist ausschließlich per HTTPS erreichbar. Bei der Ersteinrichtung kannst du die Passwortstärke prüfen, das Zertifikat auswählen und neue Quellen und Ziele im Browser freigeben.
 
@@ -53,7 +63,7 @@ Im Standortdialog lässt sich der automatische Test aktivieren. Voreingestellt i
 
 **Borg Toolkit** prüft unter **Systemcheck → Nach Updates suchen** die Version in `web/VERSION` und den Git-Stand auf `main`. Ein Git-Checkout verwendet seinen HEAD, eine Paketinstallation die beigefügte `REVISION`. Die Versionsprüfung unterscheidet Vorabversionen wie `rc.3` und `rc.10` und erkennt eine spätere stabile Version. Sie verwendet ein temporäres Git-Repository und führt keinen heruntergeladenen Code aus. Unter **Einstellungen** ist eine tägliche Prüfung voreingestellt. 0 schaltet sie aus.
 
-**Zugriff auf das private Repository** benötigt der Dienst als root auf der Backup-VM. Bei HTTPS muss Git bereits ohne Rückfrage authentifiziert sein. Für SSH empfiehlt sich ein eigener Deploy Key mit reinem Lesezugriff für `dataklo/borg-toolkit`. Hinterlege den privaten Schlüssel in der SSH-Konfiguration von root für `github.com`, prüfe den Hostschlüssel anhand der von GitHub veröffentlichten Fingerabdrücke und speichere ihn in `known_hosts`. Bei Archivinstallationen `TOOLKIT_GIT_SSH="1"` in `/etc/borg-toolkit/env` setzen. Ein Checkout mit `git@github.com:dataklo/borg-toolkit.git` verwendet SSH automatisch. Bei einem Fehler mit `sudo /opt/borg-toolkit/update.sh --check` prüfen. Die Installation des Toolkits erfolgt [separat](#8-updates-einspielen).
+**Zugriff auf das private Repository** benötigt der Dienst als root auf der Backup-VM. Bei HTTPS muss Git bereits ohne Rückfrage authentifiziert sein. Für SSH empfiehlt sich ein eigener Deploy Key mit reinem Lesezugriff für `dataklo/borg-toolkit`. Hinterlege den privaten Schlüssel in der SSH-Konfiguration von root für `github.com`, prüfe den Hostschlüssel anhand der von GitHub veröffentlichten Fingerabdrücke und speichere ihn in `known_hosts`. Bei Archivinstallationen `TOOLKIT_GIT_SSH="1"` in `/etc/borg-toolkit/env` setzen. Ein Checkout mit `git@github.com:dataklo/borg-toolkit.git` verwendet SSH automatisch. Bei einem Fehler mit `sudo /opt/borg-toolkit/update.sh --check` prüfen. Die [Kommandozeile](#8-updates-einspielen) bleibt verfügbar.
 
 **BorgBackup und weitere Systempakete** bezieht der Server aus den APT-Quellen der VM. Das Dashboard zeigt die installierte BorgBackup-Paketversion und die von APT angebotene Version. Selbst installierte Programme außerhalb von APT sind von den Paketupdates ausgenommen.
 

@@ -16,12 +16,12 @@ Der Installer prüft zuerst die VM und das Paket. Er installiert die Abhängigke
 
 ### Alternative mit dem tar.gz-Paket
 
-Übertrage das geprüfte Paket auf die neue VM. Lege auch die zugehörige Datei `borg-toolkit-v2-rc4.tar.gz.sha256` daneben. Starte im Verzeichnis beider Dateien und fahre nur bei gültiger Prüfsumme fort. Der Zielordner `/opt/borg-toolkit` soll noch nicht existieren. Prüfe vorher mit `systemctl list-timers --all`, ob generische Unit-Namen wie `backup.timer` schon belegt sind.
+Übertrage das geprüfte Paket auf die neue VM. Lege auch die zugehörige Datei `borg-toolkit-v2-rc5.tar.gz.sha256` daneben. Starte im Verzeichnis beider Dateien und fahre nur bei gültiger Prüfsumme fort. Der Zielordner `/opt/borg-toolkit` soll noch nicht existieren. Prüfe vorher mit `systemctl list-timers --all`, ob generische Unit-Namen wie `backup.timer` schon belegt sind.
 
 ```bash
-sha256sum --check borg-toolkit-v2-rc4.tar.gz.sha256
+sha256sum --check borg-toolkit-v2-rc5.tar.gz.sha256
 sudo mkdir -p /opt
-sudo tar -xzf borg-toolkit-v2-rc4.tar.gz --no-same-owner -C /opt
+sudo tar -xzf borg-toolkit-v2-rc5.tar.gz --no-same-owner -C /opt
 cd /opt/borg-toolkit
 sudo ./install.sh --web
 sudo systemctl status borg-web.service borg-toolkit-runner.socket --no-pager
@@ -87,7 +87,7 @@ Borg dedupliziert automatisch innerhalb jedes Repositorys. Beginne mit **Standar
 - **Schutz & Tests → Automatischer Restore-Test**. Aktiviere eine Stichprobe beispielsweise alle sieben Tage. Für das Monatsarchiv bietet sich der vollständige Lesetest mit Stichprobe und Abstand 0 an. Dann wird das letzte erfolgreiche Archiv anhand seiner ID geprüft. Bei großen Medien das Dateilimit anpassen. Eine Stichprobe stellt eine nicht leere reguläre Datei auf der VM wieder her und vergleicht Größe und SHA-256. Sie wird anschließend automatisch entfernt.
 - **Systemcheck → Jetzt messen**. Prüfe jede Quelle und jedes Ziel. „Verbindung erkannt“ während laufender Jobs bestätigt nur den Zugriff auf den Speicher oder den SSH-Port. Sobald der Server frei ist, lässt sich die normale Borg-Prüfung erneut starten. Nutze **Restore testen** für eine sofortige Stichprobe.
 - **Einstellungen**. Das Intervall für die Endpunktprüfung beträgt zunächst 15 Minuten, die Toolkit-Versionsprüfung läuft täglich. Die automatische APT-Prüfung ist zunächst aus. Bei Bedarf die Werte ändern oder mit 0 abschalten. Meldungen benötigen eingerichtetes Telegram oder ntfy. Fällt die ganze VM aus, braucht es zusätzlich eine externe Überwachung.
-- **Systemcheck → Nach Updates suchen**. Die Prüfung zeigt Versionsnummer und Git-Stand. Für das private Repository muss root auf der VM Lesezugriff haben. Bei SSH einen eigenen nur lesenden Deploy Key und den verifizierten GitHub-Hostschlüssel für root einrichten und `TOOLKIT_GIT_SSH="1"` in `/etc/borg-toolkit/env` setzen. Mit `sudo /opt/borg-toolkit/update.sh --check` testen. Zum Aktualisieren das neue, geprüfte Paket in einen eigenen Ordner entpacken und nach einem Backup der Konfiguration in einem Wartungsfenster austauschen. Danach `sudo /opt/borg-toolkit/bin/install-units.sh` ausführen.
+- **Systemcheck → Nach Updates suchen**. Die Prüfung zeigt Versionsnummer und Git-Stand. Unter **Version auswählen** kannst du den neuesten oder einen früheren kompatiblen Stand installieren und nach einem Wechsel auch offline zur Vorversion zurückkehren. Für das private Repository muss root auf der VM Lesezugriff haben. Bei SSH einen eigenen nur lesenden Deploy Key und den verifizierten GitHub-Hostschlüssel für root einrichten und `TOOLKIT_GIT_SSH="1"` in `/etc/borg-toolkit/env` setzen. Mit `sudo /opt/borg-toolkit/update.sh --check` testen. Zum Aktualisieren das neue, geprüfte Paket in einen eigenen Ordner entpacken und nach einem Backup der Konfiguration in einem Wartungsfenster austauschen. Danach `sudo /opt/borg-toolkit/bin/install-units.sh` ausführen.
 - **Systemcheck → Systemupdates → Pakete prüfen**. Wähle **Backup-Werkzeuge** für BorgBackup und die Programme des Toolkits oder **Gesamte VM** für ein reguläres APT-Upgrade. Die Paketlisten kommen von deinen APT-Quellen. Prüfe unter **Pakete ansehen** die Versionen und bestätige erst im Wartungsfenster. Andere Dienste können neu starten. Die VM selbst wird nicht automatisch neu gestartet. [Details zu Updates](../README.md#updates-in-200-rc3)
 
 ## 6. Konfiguration sichern

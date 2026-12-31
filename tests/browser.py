@@ -128,7 +128,11 @@ def main(work, playwright):
     catalog = dict(status="ready", time=now, expires=now+3600, id="a"*32,
                    installed=dict(borgbackup="1.2.4"), candidate="1.4.0", held=[],
                    plans=dict(tools=plan, system=plan), reboot=True)
-    state.atomic(state.JOURNAL, dict(state.read_status(), packages=catalog))
+    update=dict(base="a"*40,head="b"*40,choices=[
+        dict(version="2.0.0-rc.7",revision="b"*40,date="2026-03-10"),
+        dict(version="2.0.0-rc.6",revision="c"*40,date="2026-03-08")])
+    state.atomic(state.JOURNAL, dict(state.read_status(), packages=catalog, update=update,
+                 previousToolkit=dict(version="2.0.0-rc.5", current="a"*40, revision="d"*40)))
     received = []
 
     def installation(route):
@@ -140,6 +144,15 @@ def main(work, playwright):
 
     page.route("**/api/action", installation)
     page.click('nav a[href="#checks"]')
+    page.click("[data-toolkit]")
+    assert page.locator("#toolkitRevision option").count() == 4
+    page.select_option("#toolkitRevision", "1")
+    assert page.is_disabled("#toolkitApply")
+    page.check("#toolkitConfirm")
+    assert page.is_enabled("#toolkitApply")
+    page.select_option("#toolkitRevision", "2")
+    assert page.is_disabled("#toolkitApply")
+    page.keyboard.press("Escape")
     page.wait_for_selector(".packages:has-text('1.4.0')")
     for width in (320, 1360):
         page.set_viewport_size(dict(width=width, height=920))

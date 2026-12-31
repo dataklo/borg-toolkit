@@ -439,6 +439,7 @@ function navigate() {
 $("editor").onclick=$("content").onclick=e=>{
   const button=e.target.closest("button");
   if (!button) return;
+  if (button.hasAttribute("data-toolkit")) chooseToolkit();
   if (button.dataset.task) confirmJob(button.dataset.task);
   if (button.dataset.packageScope) reviewPackages(button.dataset.packageScope);
   if (button.hasAttribute("data-copy")) {

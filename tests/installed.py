@@ -65,3 +65,42 @@ relative = str(test_file).lstrip("/")
 restored = run("restore", name="local", archive=archive, path=relative)
 assert (Path(restored["destination"])/relative).read_bytes() == test_file.read_bytes()
 print("Installed systemd services, login, backup and restore OK")
+
+# This VM is discarded after the test. Exercise real service restarts against
+# a private local history without giving the runner GitHub credentials.
+import os
+import shutil
+import state
+import supervise
+import toolkit
+
+os.umask(0o022)
+with tempfile.TemporaryDirectory() as work:
+    repo = Path(work)/"origin"
+    shutil.copytree(root, repo)
+    (repo/"REVISION").unlink()
+    def git(*args):
+        return supervise.git(*args, directory=repo)
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Toolkit CI")
+    git("config", "user.email", "test@example.invalid")
+    git("add", ".")
+    git("commit", "-qm", "installed")
+    base = git("rev-parse", "HEAD")
+    (root/"REVISION").write_text(base+"\n")
+    (repo/"web/VERSION").write_text("2.0.0-rc.9999\n")
+    git("commit", "-qam", "test candidate")
+    candidate = git("rev-parse", "HEAD")
+    supervise.UPSTREAM = str(repo)
+    assert supervise.update_check({}, int(time.time()))
+    toolkit.install(candidate, base)
+    assert toolkit.identity(root) == candidate
+    repo.rename(repo.with_name("offline"))
+    toolkit.install(base, candidate)
+    assert toolkit.identity(root) == base
+    status, _, header = web_client.post(host, context, "/api/login", dict(password=password))
+    assert status == 200
+    auth = header.split(";")[0]
+    assert read("status")["targets"]["local"]["ready"]
+    assert run("archives", name="local")["archives"] == [archive]
+    print("Toolkit update and offline rollback with live services OK")

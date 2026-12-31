@@ -41,6 +41,12 @@ def setup_job(request):
 
 
 def validate(request):
+    if type(request) is dict and request.get("action") == "installToolkit":
+        if (set(request) != {"action", "revision", "base", "confirm"} or request["confirm"] is not True
+                or not all(isinstance(request[k], str) and re.fullmatch("[0-9a-f]{40}", request[k])
+                           for k in ("revision", "base")) or request["base"] == request["revision"]):
+            raise ValueError("Versionsauswahl prüfen und bestätigen.")
+        return "installToolkit", "", request["revision"], request["base"]
     if type(request) is dict and request.get("action") in PROVISION:
         return setup_job(request)
     if type(request) is dict and request.get("action") == "packages":

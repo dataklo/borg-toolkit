@@ -1,6 +1,6 @@
 "use strict";
 
-const jobNames={sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
+const jobNames={installToolkit:"Toolkit-Wechsel",sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
   preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
   dryrun:"Probewiederherstellung",doctor:"Systemcheck",verify:"Datenintegrität",smoke:"Restore-Test",
   packages:"Paketprüfung",applyPackages:"Paketinstallation",
@@ -33,9 +33,16 @@ async function runJob(payload, complete) {
     warn("");
     showJob(job);
     data.job=job;
+    if (payload.action==="installToolkit") {
+      toast("Der Webdienst startet beim Wechsel neu. Danach erneut anmelden.");
+    }
     while(true) {
       await new Promise(resolve=>setTimeout(resolve,1500));
-      const response=await fetch("/api/job",{headers:{"X-Borg-Poll":"1"}});
+      const response=await fetch("/api/job",{headers:{"X-Borg-Poll":"1"}}).catch(()=>null);
+      if (payload.action==="installToolkit" && (!response || response.status===401)) {
+        if (!response) continue;
+        return location.reload();
+      }
       if (!response.ok) throw Error();
       const status=await response.json();
       if (status.id!==job.id) return warn("Ein anderer Auftrag hat die Anzeige übernommen. Bitte Status aktualisieren.");
@@ -267,9 +274,11 @@ function updatePanel() {
     ${update?.latest?`<p>Version auf GitHub · <b>${esc(update.latest)}</b></p>`:""}
     <small>${update?date(update.time)+" · ":""}${settings.updateDays===1?"Täglich":settings.updateDays?"Alle "+settings.updateDays+" Tage":"Nur manuell"}</small>
     ${update?.local?`<p>${status[update.status]}<br>Basis ${esc(update.local)} · GitHub ${esc(update.remote)}${update.modified?" · lokale Änderungen":""}</p>`:""}
-    <p>${update?.checkout?"Vor der Installation Änderungen prüfen und die Konfiguration sichern.":"Updates für Archivinstallationen als geprüftes Paket einspielen."}</p>
+    <p>Die automatische Prüfung meldet neue Versionen. Du bestimmst, wann und auf welchen Stand du wechselst.</p>
     <button class="link" data-task="updates">${icon("refresh")} Nach Updates suchen</button>
-    ${update?.status==="available"&&update.checkout?siteCommand("sudo /opt/borg-toolkit/update.sh"):""}</aside>`;
+    ${update?.modified?"<p>Lokale Änderungen zuerst sichern.</p>":""}
+    ${toolkitOptions().length?'<p><button class="primary" data-toolkit>Version auswählen</button></p>':
+      update?.latest?"<p>Kein anderer kompatibler Stand verfügbar.</p>":""}</aside>`;
 }
 
 const packageScopes={tools:"Backup-Werkzeuge",system:"Gesamte VM"};
@@ -325,4 +334,40 @@ function reviewPackages(scope) {
     $("approvePackages").onchange=e=>$("installPackages").disabled=!e.target.checked;
     $("installPackages").onclick=()=>runJob({action:"applyPackages",scope,plan:info.id,confirm:true});
   }
+}
+
+function toolkitOptions() {
+  const update=data.update, last=data.previousToolkit;
+  const rows=[];
+  if (last && (!update?.base || update.base===last.current)) rows.push({...last,base:last.current,label:"Zurück zur vorherigen Version · lokal"});
+  if (update?.modified || !update?.choices) return rows;
+  for (const item of update.choices) {
+    if (item.revision===update.base || item.revision===last?.revision) continue;
+    rows.push({...item,base:update.base,label:item.revision===update.head?"Neuester Stand auf main":item.date});
+  }
+  return rows;
+}
+
+function chooseToolkit() {
+  const rows=toolkitOptions();
+  openEditor("Toolkit-Version auswählen",`<form class="edit-section" id="toolkitForm">
+    <p>Installiert · ${esc(data.version)} · ${esc(rows[0].base.slice(0,10))}</p>
+    <label>Zielversion<select id="toolkitRevision" required>
+      <option value="">Bitte auswählen</option>
+      ${rows.map((r,i)=>`<option value="${i}">${esc(r.version)} · ${esc(r.label)} · ${esc(r.revision.slice(0,10))}</option>`).join("")}
+    </select></label>
+    <small>GitHub-Auswahl eine Stunde gültig. Die vorherige lokale Version ist auch offline verfügbar.</small>
+    <p>Der Webdienst startet neu. Ältere Stände können Fehler enthalten oder neue Einstellungen nicht verstehen. Sichere die Konfiguration vor dem Wechsel. Archive und Systempakete bleiben unverändert.</p>
+    ${confirmPassword}
+    <label class="tick"><input id="toolkitConfirm" type="checkbox" required> Ich habe den Zielstand geprüft und möchte ihn installieren.</label>
+    <button class="primary" disabled id="toolkitApply">Ausgewählte Version installieren</button>
+  </form>`);
+  $("toolkitRevision").onchange=()=>{$("toolkitConfirm").checked=false;$("toolkitApply").disabled=true;};
+  $("toolkitConfirm").onchange=()=>$("toolkitApply").disabled=!$("toolkitConfirm").checked || !$("toolkitRevision").value;
+  $("toolkitForm").onsubmit=e=>{
+    e.preventDefault();
+    const row=rows[$("toolkitRevision").value];
+    if (!row || !$("toolkitConfirm").checked) return;
+    runJob({action:"installToolkit",revision:row.revision,base:row.base,confirm:true,current:$("approvePassword").value});
+  };
 }
