@@ -71,7 +71,7 @@ function siteBox(name) {
     </div>
     <div class="site-actions">
       <button class="link" data-edit="${esc(name)}">${icon("settings")} Bearbeiten</button>
-      ${draft && !Object.hasOwn(data.inventory||{},name)?`<button data-discard="${esc(name)}">Entwurf löschen</button>`:`<button data-clone="${esc(name)}">${icon("copy")} Duplizieren</button>`}
+      ${draft && !Object.hasOwn(data.inventory||{},name)?`<button data-discard="${esc(name)}">Entwurf löschen</button>`:`<button data-remove-site="${esc(name)}">Standort entfernen</button><button data-clone="${esc(name)}">${icon("copy")} Duplizieren</button>`}
     </div>
   </article>`;
 }
@@ -122,6 +122,7 @@ function sitesPage() {
     await submitSites("/api/sites",{settings:updated});
   });
   $("content").querySelectorAll("[data-activate]").forEach(b=>b.onclick=()=>activateSite(b.dataset.activate));
+  $("content").querySelectorAll("[data-remove-site]").forEach(b=>b.onclick=()=>removeSite(b.dataset.removeSite));
   $("sourceHelp").onclick=sourceHelp;
   $("export").onclick=exportSites;
   $("import").onclick=()=>$("file").click();
@@ -133,7 +134,7 @@ function openEditor(title, body) {
     ${body}<div id="siteError" role="alert" hidden></div>`;
   modal.onclose=()=>{if (!modal.open) modal.querySelectorAll('input[type="password"]').forEach(input=>input.value="");};
   $("cancelEdit").onclick=()=>modal.close();
-  modal.showModal();
+  if (!modal.open) modal.showModal();
 }
 function siteError(message) {
   if (!$("editor").open) return warn(message);
@@ -141,7 +142,20 @@ function siteError(message) {
   $("siteError").hidden=false;
   $("siteError").scrollIntoView({block:"nearest"});
 }
-function editSite(name="",clone=false,pane="target") {
+function removeSite(name) {
+  openEditor("Standort entfernen",`<form id="removeSiteForm" class="edit-section">
+    <p>Der Standort <b>${esc(name)}</b> wird aus dem Toolkit entfernt. Die Daten im Repository bleiben auf dem Speicher erhalten. Bei einem lokalen Ziel bleibt auch der Ordner unverändert.</p>
+    <p>Der Standort wird aus Zeitplänen, Statusanzeige und Konfiguration entfernt. Du kannst dieselbe Adresse später erneut einrichten.</p>
+    ${confirmPassword}
+    <button class="primary">Standort aus Toolkit entfernen</button>
+  </form>`);
+  $("removeSiteForm").onsubmit=e=>{
+    e.preventDefault();
+    if (!confirm(`Standort ${name} wirklich aus dem Toolkit entfernen? Repository-Daten bleiben erhalten.`)) return;
+    runJob({action:"targetRemove",name,current:$("approvePassword").value},()=>toast("Standort entfernt. Repository-Daten wurden beibehalten."));
+  };
+}
+function editSite(name="",clone=false,pane="target",draft=null) {
   const existing=name&&!clone;
   const s=name?{...siteProfile(name)}:{...defaultSite};
   if (clone) {s.address=""; if(s.kind==="native") s.kind="local";}
@@ -239,8 +253,19 @@ function editSite(name="",clone=false,pane="target") {
     if (first) selectPane(first.closest("[data-section]").dataset.section);
   },true);
   selectPane(pane);
+  if (draft) {
+    for (const [id,value] of Object.entries(draft.fields)) {
+      const field=$(id);
+      if (field) field.type==="checkbox"?field.checked=value:field.value=value;
+    }
+    for (const field of $("sourceList").querySelectorAll("input[type=checkbox]"))
+      field.checked=draft.sources.includes(field.value);
+  }
   $("getSshKey").onclick=()=>{
     const id=$("siteName").value.trim();
+    const saved={fields:Object.fromEntries([...$("siteForm").elements].filter(field=>field.id).map(field=>
+      [field.id,field.type==="checkbox"?field.checked:field.value])),
+      sources:[...$("sourceList").querySelectorAll("input:checked")].map(field=>field.value)};
     if (!/^[\w][\w.-]{0,95}$/.test(id) || id==="__proto__")
       return siteError("Zuerst eine gültige Standortkennung eintragen.");
     openEditor("SSH-Schlüssel für Hetzner",`<form id="sshKeyForm" class="edit-section">
@@ -256,7 +281,7 @@ function editSite(name="",clone=false,pane="target") {
           ${siteCommand(job.publicKey)}
           <button type="button" class="primary" id="backSite">Zurück zum Standort</button>
           </div>`);
-        $("backSite").onclick=()=>editSite(name,clone,"target");
+        $("backSite").onclick=()=>editSite(name,clone,"target",saved);
       });
     };
   };
@@ -332,6 +357,7 @@ function editSite(name="",clone=false,pane="target") {
     packing();
   };
   schedule(s.day); connection(); packing(); $("append").onchange(); $("allSources").onchange();
+  if (draft) {schedule($("day").value); connection(); packing(); $("append").onchange(); $("allSources").onchange();}
   $("siteForm").onsubmit=async e=>{
     e.preventDefault();
     const id=$("siteName").value.trim();

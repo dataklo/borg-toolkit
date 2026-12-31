@@ -108,6 +108,11 @@ def first_backup():
 
 if "--setup" in sys.argv:
     first_backup()
+    fresh_repo=state.CONFIG/"repos.d/fresh.conf"
+    assert fresh_repo.is_file()
+    call("targetRemove", name="fresh", current=password)
+    assert not fresh_repo.exists()
+    assert (Path(os.environ["HOME"])/"new-repository"/"config").is_file()
     httpd.shutdown()
     print("Web setup OK")
     sys.exit(0)

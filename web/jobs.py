@@ -7,7 +7,7 @@ import mail_alerts
 SOCKET = "/run/borg-toolkit-runner.sock"
 ACTIONS = {"backup", "archives", "browse", "search", "restore", "dryrun", "capacity", "doctor",
            "verify", "smoke", "updates", "monitor", "safetest", "enable", "disable"}
-PROVISION = ("sourceAdd", "targetAdd", "sshKey")
+PROVISION = ("sourceAdd", "targetAdd", "targetRemove", "sshKey")
 ARCHIVE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:.+-]{0,240}")
 
 
@@ -20,6 +20,10 @@ def safe_path(path):
 def setup_job(request):
     action = request["action"]
     source = action == "sourceAdd"
+    if action == "targetRemove":
+        if set(request) != {"action", "name"} or not targets.valid_name(request.get("name")):
+            raise ValueError("Standortkennung prüfen.")
+        return action, request["name"], "", ""
     if action == "sshKey" and set(request) in ({"action", "name", "kind"},
                                                 {"action", "name", "kind", "address", "append"}):
         if not targets.valid_name(request.get("name")) or request.get("kind") != "ssh":

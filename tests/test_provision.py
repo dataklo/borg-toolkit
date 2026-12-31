@@ -18,6 +18,12 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(jobs.validate(request), ("sourceAdd", "first", "", ""))
         self.assertEqual(jobs.validate(dict(action="sshKey",kind="ssh",name="hetzner")),
                          ("sshKey", "hetzner", "", ""))
+        self.assertEqual(jobs.validate(dict(action="targetRemove",name="hetzner")),
+                         ("targetRemove", "hetzner", "", ""))
+        for malformed in (dict(action="targetRemove",name="../etc"),
+                          dict(action="targetRemove",name="ok",kind="local")):
+            with self.assertRaises(ValueError):
+                jobs.validate(malformed)
         for change in (dict(name="../env"), dict(address="//nas/.."), dict(smb={"user":"a"}),
                        dict(smb=dict(request["smb"], password="p\nusername=root")),
                        dict(kind="local"), dict(action="targetAdd"), dict(current="abc"),

@@ -46,7 +46,11 @@ def check(request):
         raise Invalid("Der Server erlaubt keine Webfreigaben.")
     name = request["name"]
     source = request["action"] == "sourceAdd"
-    kind = request["kind"]
+    kind = request.get("kind")
+    if request["action"] == "targetRemove":
+        if not targets.inventory(state.CONFIG, [name]).get(name):
+            raise Invalid("Standortkonfiguration nicht gefunden.")
+        return
     if request["action"] == "sshKey":
         if kind != "ssh":
             raise Invalid("SSH-Verbindung prüfen.")
@@ -88,7 +92,15 @@ def credentials(request):
 
 
 def run(request):
-    action, name, kind = request["action"], request["name"], request["kind"]
+    action, name = request["action"], request["name"]
+    if action == "targetRemove":
+        invoke([BIN/"repoctl.sh", "remove", name])
+        settings = state.preferences()
+        settings.setdefault("sites", {}).pop(name, None)
+        state.atomic(state.PREFS, state.validate(settings))
+        invoke([BIN/"web-job.sh", "sync", "", "", ""])
+        return {}
+    kind = request["kind"]
     if action == "sshKey":
         key = ssh_key(name)
         key.parent.mkdir(mode=0o700, exist_ok=True)

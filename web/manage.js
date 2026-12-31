@@ -1,6 +1,6 @@
 "use strict";
 
-const jobNames={mailSave:"E-Mail-Einstellungen",mailTest:"Testmail",installToolkit:"Toolkit-Wechsel",sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
+const jobNames={mailSave:"E-Mail-Einstellungen",mailTest:"Testmail",installToolkit:"Toolkit-Wechsel",targetRemove:"Standort entfernen",sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
   preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
   dryrun:"Probewiederherstellung",doctor:"Systemcheck",verify:"Datenintegrität",smoke:"Restore-Test",
   packages:"Paketprüfung",applyPackages:"Paketinstallation",
@@ -286,7 +286,9 @@ function updatePanel() {
     <p>Die automatische Prüfung meldet neue Versionen. Du bestimmst, wann und auf welchen Stand du wechselst.</p>
     <button class="link" data-task="updates">${icon("refresh")} Nach Updates suchen</button>
     ${update?.modified?"<p>Lokale Änderungen zuerst sichern.</p>":""}
-    ${toolkitOptions().length?'<p><button class="primary" data-toolkit>Version auswählen</button></p>':
+    ${update?.status==="available" && toolkitOptions().some(row=>row.revision===update.head)?
+      '<div class="edit-row"><button class="primary" data-toolkit-latest>Auf neueste Version aktualisieren</button><button class="outline" data-toolkit>Andere Version wählen</button></div>':
+      toolkitOptions().length?'<p><button class="primary" data-toolkit>Version auswählen</button></p>':
       update?.latest?"<p>Kein anderer kompatibler Stand verfügbar.</p>":""}</aside>`;
 }
 
@@ -357,9 +359,10 @@ function toolkitOptions() {
   return rows;
 }
 
-function chooseToolkit() {
-  const rows=toolkitOptions();
-  openEditor("Toolkit-Version auswählen",`<form class="edit-section" id="toolkitForm">
+function chooseToolkit(latestOnly=false) {
+  let rows=toolkitOptions();
+  if (latestOnly) rows=rows.filter(row=>row.revision===data.update?.head);
+  openEditor(latestOnly?"Neueste Toolkit-Version installieren":"Toolkit-Version auswählen",`<form class="edit-section" id="toolkitForm">
     <p>Installiert · ${esc(data.version)} · ${esc(rows[0].base.slice(0,10))}</p>
     <label>Zielversion<select id="toolkitRevision" required>
       <option value="">Bitte auswählen</option>
@@ -369,7 +372,7 @@ function chooseToolkit() {
     <p>Der Webdienst startet neu. Ältere Stände können Fehler enthalten oder neue Einstellungen nicht verstehen. Sichere die Konfiguration vor dem Wechsel. Archive und Systempakete bleiben unverändert.</p>
     ${confirmPassword}
     <label class="tick"><input id="toolkitConfirm" type="checkbox" required> Ich habe den Zielstand geprüft und möchte ihn installieren.</label>
-    <button class="primary" disabled id="toolkitApply">Ausgewählte Version installieren</button>
+    <button class="primary" disabled id="toolkitApply">${latestOnly?"Neueste Version installieren":"Ausgewählte Version installieren"}</button>
   </form>`);
   $("toolkitRevision").onchange=()=>{$("toolkitConfirm").checked=false;$("toolkitApply").disabled=true;};
   $("toolkitConfirm").onchange=()=>$("toolkitApply").disabled=!$("toolkitConfirm").checked || !$("toolkitRevision").value;

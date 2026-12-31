@@ -64,6 +64,31 @@ def main(work, playwright):
     page.click("#submit")
     page.click('nav a[href="#sites"]')
     page.click("#addSite")
+    page.fill("#siteName", "hetzner")
+    page.select_option("#kind", "ssh")
+    page.fill("#address", "ssh://u123@u123.your-storagebox.de:23/./")
+    page.fill("#location", "Nürnberg")
+    def ssh_key(route):
+        request=route.request.post_data_json
+        assert request["action"]=="sshKey" and request["name"]=="hetzner" and request["kind"]=="ssh"
+        assert request["current"]==password
+        status=dict(id="ssh-key-test",status="ok",action="sshKey",name="hetzner",
+                    publicKey="ssh-ed25519 AAAATEST borg-toolkit:hetzner")
+        state.atomic(state.JOB,status)
+        route.fulfill(status=202,json={"id":"ssh-key-test","status":"running","action":"sshKey","name":"hetzner"})
+    page.route("**/api/action",ssh_key)
+    page.click("#getSshKey")
+    page.fill("#approvePassword",password)
+    page.click("#sshKeyForm button.primary")
+    page.wait_for_selector("#backSite")
+    page.click("#backSite")
+    assert page.locator("#editor").is_visible()
+    assert page.input_value("#siteName")=="hetzner"
+    assert page.input_value("#address")=="ssh://u123@u123.your-storagebox.de:23/./"
+    assert page.input_value("#location")=="Nürnberg"
+    page.keyboard.press("Escape")
+    page.unroute("**/api/action",ssh_key)
+    page.click("#addSite")
     page.fill("#siteName", "vault")
     page.select_option("#kind", "smb")
     page.fill("#address", "//nas/Team Daten")

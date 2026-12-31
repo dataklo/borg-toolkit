@@ -128,7 +128,7 @@ def main():
     except Exception as error:
         print("Job failed:", error, file=sys.stderr)
         job["status"] = "error"
-        if action in ("restore", "dryrun", "doctor", "applyPackages", "installToolkit", "targetAdd", "sourceAdd"):
+        if action in ("restore", "dryrun", "doctor", "applyPackages", "installToolkit", "targetAdd", "targetRemove", "sourceAdd"):
             try:
                 subprocess.run([sys.executable, "-B", str(SCRIPT.parent.parent/"web/mail_alerts.py")],
                                input=f"❌ Webauftrag fehlgeschlagen · {action} {name}", text=True,
