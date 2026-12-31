@@ -2,6 +2,7 @@
 
 const jobNames={preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
   dryrun:"Probewiederherstellung",doctor:"Systemcheck",verify:"Datenintegrität",smoke:"Restore-Test",
+  packages:"Paketprüfung",applyPackages:"Paketinstallation",
   monitor:"Endpunkte prüfen",updates:"Versionsprüfung",safetest:"Restore-Stichprobe",
   enable:"Timer aktivieren",disable:"Timer pausieren",capacity:"Speichermessung"};
 let activeRequest=false;
@@ -62,7 +63,8 @@ function startBackup() {
 }
 function confirmJob(action,name="") {
   const descriptions={
-    updates:"Vergleicht die installierte Revision mit dem Hauptzweig auf GitHub. Eine Installation erfolgt nur manuell.",
+    packages:"Aktualisiert die APT-Paketlisten der VM und simuliert beide Update-Varianten. Es werden keine Programme installiert. Währenddessen warten geplante Backups.",
+    updates:"Vergleicht die Toolkit-Version und die installierte Git-Revision mit dem Hauptzweig auf GitHub. Die Prüfung installiert keine Updates.",
     monitor:"Prüft den Zugriff auf konfigurierte Quellen und überwachte Borg-Ziele.",
     safetest:`Das letzte erfolgreiche Archiv von ${esc(name)} wird geprüft. Fehlt ein protokollierter Erfolg, wird das neueste Archiv verwendet. Eine Datei wird vorübergehend auf dem Server wiederhergestellt und per SHA-256 verglichen. ${siteProfile(name).restoreTest==="full"?"Zusätzlich wird das gesamte Archiv gelesen.":""}`,
     enable:"Aktiviert die Überwachung, den Backup-Timer, die stündliche Zustandsprüfung und die wöchentliche Speichermessung. Fällige Sicherungen können sofort starten. Die Aufbewahrungsregeln gelten.",
@@ -219,7 +221,11 @@ function operationsAlert() {
   if (down.length) warnings.push((down.length===names.length?"Alle überwachten Ziele betroffen":"Zielprüfung fehlgeschlagen")+" · "+down.join(", "));
   if (missing.length) warnings.push("Quellen prüfen · "+missing.join(", "));
   if (errors.length) warnings.push("Restore-Test fehlgeschlagen · "+errors.join(", "));
-  if (data.update?.status==="available") warnings.push("Toolkit-Update verfügbar");
+  if (data.update?.versionStatus==="available") warnings.push("Toolkit "+data.update.latest+" verfügbar");
+  else if (data.update?.status==="available") warnings.push("Neuer Git-Stand verfügbar");
+  if (data.packages?.status==="error") warnings.push("Paketverwaltung prüfen");
+  if (data.packages?.plans?.tools.changes.length) warnings.push("Updates für Backup-Werkzeuge verfügbar");
+  if (data.packages?.reboot) warnings.push("Neustart der VM erforderlich");
   if (!warnings.length) return "";
   return `<a class="attention" href="#checks">${icon("pulse")}<span>${warnings.map(esc).join("<br>")}</span>${icon("next")}</a>`;
 }
@@ -250,13 +256,70 @@ function monitorPanel() {
 }
 function updatePanel() {
   const update=data.update;
-  const status={current:"Gleicher Git-Basisstand",available:"Update verfügbar",local:"Lokaler Stand voraus",diverged:"Entwicklung abgewichen",error:"Prüfung fehlgeschlagen"};
+  const status={current:"Gleicher Git-Basisstand",available:"Neuer Git-Stand verfügbar",local:"Lokaler Stand voraus",diverged:"Entwicklung abgewichen",unknown:"Git-Verlauf unbekannt",error:"Prüfung fehlgeschlagen"};
+  const versions={current:"Version aktuell",available:"Neuere Version verfügbar",local:"Lokale Version voraus",unknown:"Versionsnummer nicht abrufbar"};
   return `<aside class="card"><h2>${icon("box")} Borg Toolkit ${esc(data.version)}</h2>
-    <h3>${status[update?.status]||"Noch nicht geprüft"}</h3>
+    <h3>${versions[update?.versionStatus]||status[update?.status]||"Noch nicht geprüft"}</h3>
+    ${update?.status==="error"?"<p>Git-Zugriff auf das private Repository und SSH-Schlüssel prüfen.</p>":""}
+    ${update?.latest?`<p>Version auf GitHub · <b>${esc(update.latest)}</b></p>`:""}
     <small>${update?date(update.time)+" · ":""}${settings.updateDays===1?"Täglich":settings.updateDays?"Alle "+settings.updateDays+" Tage":"Nur manuell"}</small>
-    ${update?.local?`<p>Basis ${esc(update.local)} · GitHub ${esc(update.remote)}${update.modified?" · lokale Änderungen":""}</p>`:""}
+    ${update?.local?`<p>${status[update.status]}<br>Basis ${esc(update.local)} · GitHub ${esc(update.remote)}${update.modified?" · lokale Änderungen":""}</p>`:""}
     <p>${update?.checkout?"Vor der Installation Änderungen prüfen und die Konfiguration sichern.":"Updates für Archivinstallationen als geprüftes Paket einspielen."}</p>
     <button class="link" data-task="updates">${icon("refresh")} Nach Updates suchen</button>
     ${update?.status==="available"&&update.checkout?siteCommand("sudo /opt/borg-toolkit/update.sh"):""}</aside>`;
 }
 
+const packageScopes={tools:"Backup-Werkzeuge",system:"Gesamte VM"};
+function packagePanel() {
+  const info=data.packages, ready=info?.status==="ready", last=info?.lastInstall;
+  const expired=ready && (data.now>=info.expires || data.now<info.time);
+  const errors={check:"Paketlisten oder APT-Vorschau konnten nicht gelesen werden.",
+    changed:"Die Paketvorschau hat sich geändert. Bitte erneut prüfen.",
+    install:"Installation fehlgeschlagen. Prüfe das APT-Protokoll vor dem nächsten Versuch.",
+    verify:"Installation beendet. Die Nachprüfung ist fehlgeschlagen."};
+  const busy=data.job?.status==="running" || data.runs[0]?.status==="running";
+  const repeat=settings.packageDays===1?"Täglich":settings.packageDays?"Alle "+settings.packageDays+" Tage":"Nur manuell";
+  const planBox=scope=>{
+    const plan=info.plans[scope], count=plan.changes.length;
+    return `<div class="package-option">
+      <div class="between"><b>${packageScopes[scope]}</b><span class="badge ${plan.blocked?"error":count?"running":"ok"}">${count} ${count===1?"Update":"Updates"}</span></div>
+      <small>${scope==="tools"?"Installierte Werkzeuge und benötigte Abhängigkeiten":"Reguläres APT-Upgrade aller installierten Pakete"}</small>
+      ${scope==="system"&&plan.deferred?`<small>${plan.deferred} zurückgestellt</small>`:""}
+      ${plan.blocked?'<small class="bad">Gesperrt · erfordert Borg 1.2 bis 1.x</small>':""}
+      ${count?`<button class="link" data-package-scope="${scope}">Pakete ansehen ${icon("next")}</button>`:""}
+    </div>`;
+  };
+  return `<section class="card packages">
+    <div class="card-head"><div><h2>Systemupdates</h2>
+      <small>${info?"Stand "+date(info.time):"Noch nicht geprüft"} · ${repeat}</small></div>
+      <button class="outline" data-task="packages" ${busy?"disabled":""}>${icon("refresh")} Pakete prüfen</button></div>
+    <div class="package-body">
+      ${info?.status==="error"?`<b class="bad">${errors[info.reason]||"Paketverwaltung prüfen."}</b>`:""}
+      ${info?.status==="installing"?(busy?"Installation läuft …":"Installation unterbrochen. APT prüfen und Paketlisten neu laden."):""}
+      ${ready?`<div class="package-version"><b>BorgBackup</b> ${esc(info.installed.borgbackup||"kein APT-Paket erkannt")} · Paketquelle ${esc(info.candidate||"unbekannt")}</div>
+        <div class="edit-row">${planBox("tools")}${planBox("system")}</div>
+        ${info.held.length?`<small>Gesperrte Werkzeuge · ${info.held.map(esc).join(", ")}</small>`:""}
+        ${expired?"<small>Vorschau abgelaufen. Vor der Installation erneut prüfen.</small>":""}`:""}
+      ${last?`<small>Zuletzt installiert · ${last.count} Pakete · ${packageScopes[last.scope]} · ${date(last.time)}</small>`:""}
+      ${info?.reboot?'<b class="bad">Neustart erforderlich. Bitte ein Wartungsfenster planen.</b>':""}
+      <small>Die Prüfung aktualisiert die Paketlisten. Installationen erfordern deine Bestätigung. Das Toolkit startet die VM nicht neu.</small>
+    </div></section>`;
+}
+function reviewPackages(scope) {
+  const info=data.packages, plan=info.plans[scope];
+  const expired=data.now>=info.expires || data.now<info.time;
+  const canInstall=!expired && !plan.blocked && plan.changes.length && data.job?.status!=="running" && data.runs[0]?.status!=="running";
+  openEditor("Updates · "+packageScopes[scope],`<div class="edit-section">
+    <b>${plan.changes.length} Paketänderungen auf ${esc(data.host)}</b>
+    <div class="package-list">${plan.changes.map(p=>`<div><b>${esc(p.name)}</b><span>${esc(p.old||"neu")} → ${esc(p.new)}</span></div>`).join("")}</div>
+    ${canInstall?`<p>${scope==="system"?"Das betrifft auch andere Dienste auf der VM. ":""}Dienste können neu starten, die Verbindung kann abbrechen. Geplante Sicherungen warten bis zum Ende der Wartung.</p>
+      <small>Kein automatischer Neustart der VM. Prüfe danach den Systemcheck und einen Restore. Vorschau gültig bis ${date(info.expires)}.</small>
+      <label class="tick"><input id="approvePackages" type="checkbox"> Ich möchte diese Pakete jetzt aktualisieren.</label>
+      <button id="installPackages" class="primary" disabled>Updates installieren</button>`:
+      `<p>${plan.blocked?"Die geplante Borg-Version ist nicht kompatibel.":expired?"Vorschau abgelaufen. Bitte erneut prüfen.":"Ein Auftrag läuft. Bitte später erneut prüfen."}</p>`}
+    </div>`);
+  if (canInstall) {
+    $("approvePackages").onchange=e=>$("installPackages").disabled=!e.target.checked;
+    $("installPackages").onclick=()=>runJob({action:"applyPackages",scope,plan:info.id,confirm:true});
+  }
+}

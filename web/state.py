@@ -17,7 +17,7 @@ JOB = STATE / "web-job.json"
 JOURNAL = STATE / "dashboard.json"
 PREFS = Path(os.environ.get("WEB_SETTINGS_DIR", "/var/lib/borg-toolkit-web")) / "settings.json"
 DEFAULTS = {"compression": "zstd,3", "jobs": 1, "hours": 26}
-LIMITS = {"jobs": 8, "hours": 720, "stagger": 120, "load": 300, "monitorMinutes": 1440, "updateDays": 30, "alerts": 1}
+LIMITS = {"jobs": 8, "hours": 720, "stagger": 120, "load": 300, "monitorMinutes": 1440, "updateDays": 30, "packageDays": 30, "alerts": 1}
 
 
 def validate(values):
@@ -31,7 +31,7 @@ def validate(values):
                 raise ValueError("Ungültige Kompression")
         elif key == "jobs" and value == "all":
             continue
-        elif type(value) is not int or not (0 if key in ("load", "stagger", "monitorMinutes", "updateDays", "alerts") else 1) <= value <= LIMITS[key]:
+        elif type(value) is not int or not (0 if key in ("load", "stagger", "monitorMinutes", "updateDays", "packageDays", "alerts") else 1) <= value <= LIMITS[key]:
             raise ValueError("Wert außerhalb des erlaubten Bereichs")
     return values
 
@@ -130,7 +130,9 @@ def snapshot():
     except (ValueError, OSError, RecursionError):
         data.update(overrides={}, invalid=True)
     data["now"] = int(time.time())
-    data["defaults"] = dict(monitorMinutes=15, updateDays=1, alerts=1, **data["defaults"])
+    data["defaults"] = dict(monitorMinutes=15, updateDays=1, packageDays=0, alerts=1, **data["defaults"])
+    if "packages" in data:
+        data["packages"]["reboot"] = Path("/run/reboot-required").exists()
     data["version"] = Path(__file__).with_name("VERSION").read_text().strip()
     data["job"] = {k:v for k,v in read_job().items() if k not in ("items", "archives", "preview")}
     data["cpu"] = dict(cores=len(os.sched_getaffinity(0)), load=round(os.getloadavg()[0], 2))

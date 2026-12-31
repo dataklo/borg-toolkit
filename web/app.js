@@ -191,7 +191,7 @@ function checks() {
     ["verify","Datenintegrität","Prüft die Daten in allen Repositories. Das kann mehrere Stunden dauern.","weekly-check.sh"]
   ];
   const command = cmd => `<div class="command"><code>${esc(cmd)}</code><button type="button" data-copy title="Befehl kopieren" aria-label="Befehl kopieren">${icon("copy")}</button></div>`;
-  return `${monitorPanel()}<section class="card checks"><div class="card-head"><h2>Letzte Prüfungen</h2><span class="hint">Auf dem Backup-Server ausführen</span></div>
+  return `${monitorPanel()}${packagePanel()}<section class="card checks"><div class="card-head"><h2>Letzte Prüfungen</h2><span class="hint">Auf dem Backup-Server ausführen</span></div>
     ${tests.map(([key,title,description,cmd])=>{
       const check=data.checks?.[key];
       return `<div class="test"><div class="between"><h3>${title}</h3>${badge(check?.status||"unseen")}</div>
@@ -271,6 +271,7 @@ function preferencesForm() {
     ${numeric("hours","Warnung bei überfälligem Backup","Für tägliche Ziele. Wochen- und Monatsziele erhalten die Stunden über 24 als Toleranz ab Termin.",720,"Stunden")}
     ${numeric("monitorMinutes","Erreichbarkeit prüfen","Intervall für Quellen und aktivierte Ziele. 0 deaktiviert die regelmäßige Messung.",1440,"Minuten")}
     ${numeric("updateDays","Nach Updates suchen","Prüft GitHub auf einen neueren Stand. 0 schaltet die automatische Prüfung aus.",30,"Tage")}
+    ${numeric("packageDays","Systemupdates prüfen","Aktualisiert die APT-Paketlisten und erstellt eine Vorschau. Installation nur nach Bestätigung. 0 deaktiviert die Prüfung.",30,"Tage")}
     <div class="field"><label for="alerts">Meldungen der Überwachung<small>Ausfälle, Entwarnungen, Restore-Tests und Updates über die eingerichteten Kanäle melden.</small></label>
       <select id="alerts">${monitorOptions(previous.alerts)}</select></div>
     <div class="actions"><button type="button" class="outline" id="reset">Serverwerte übernehmen</button>
@@ -300,12 +301,12 @@ function formValues() {
   const next={};
   if ($("compression").value) next.compression=$("compression").value;
   if (jobOverride!=null) next.jobs=jobOverride;
-  for (const id of ["hours","stagger","load","monitorMinutes","updateDays","alerts"]) if ($(id).value) next[id]=Number($(id).value);
+  for (const id of ["hours","stagger","load","monitorMinutes","updateDays","packageDays","alerts"]) if ($(id).value) next[id]=Number($(id).value);
   return next;
 }
 function changed() {
   const values=formValues();
-  return ["compression","jobs","hours","stagger","load","monitorMinutes","updateDays","alerts"].some(key=>previous[key]!==values[key]);
+  return ["compression","jobs","hours","stagger","load","monitorMinutes","updateDays","packageDays","alerts"].some(key=>previous[key]!==values[key]);
 }
 window.addEventListener("beforeunload",e=>{
   if ($("form") && changed()) {
@@ -363,7 +364,7 @@ function render() {
     $("jobs").onchange=()=>chooseMode(Number($("jobs").value));
     $("compression").onchange=()=>$("advice").textContent=advice($("compression").value||data.defaults.compression);
     $("reset").onclick=()=>{
-      for (const id of ["hours","compression","stagger","load","monitorMinutes","updateDays","alerts"]) $(id).value="";
+      for (const id of ["hours","compression","stagger","load","monitorMinutes","updateDays","packageDays","alerts"]) $(id).value="";
       chooseMode();
       $("compression").onchange();
       toast("Zum Übernehmen bitte speichern.");
@@ -426,6 +427,7 @@ $("editor").onclick=$("content").onclick=e=>{
   const button=e.target.closest("button");
   if (!button) return;
   if (button.dataset.task) confirmJob(button.dataset.task);
+  if (button.dataset.packageScope) reviewPackages(button.dataset.packageScope);
   if (button.hasAttribute("data-copy")) {
     const code=button.previousElementSibling;
     if (navigator.clipboard) {

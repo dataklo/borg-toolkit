@@ -4,6 +4,14 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_DIR"
 
+case "${1:-}" in
+  --packages) exec python3 web/packages.py packages ;;
+  --install-packages) exec python3 web/packages.py interactive "${2:-}" ;;
+  --help|-h)
+    echo "update.sh [--check | --packages | --install-packages tools|system | BRANCH]"
+    echo "Ohne Option das Toolkit per Git aktualisieren. Pakete nur nach Bestätigung installieren."
+    exit ;;
+esac
 if [[ "${1:-}" == --check ]]; then
   exec ./bin/supervise.sh updates
 fi

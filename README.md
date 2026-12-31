@@ -20,11 +20,31 @@ Im Standortdialog lässt sich der automatische Test aktivieren. Voreingestellt i
 
 ![Einstellungen für Checkpoints und sichere Wiederherstellung](docs/testsettings.png)
 
-### Version prüfen und aktualisieren
+### Updates in 2.0.0-rc.3
 
-Unter **Einstellungen** wählst du den Abstand für die Versionsprüfung in Tagen. Standard ist 1, mit 0 deaktivierst du die automatische Prüfung. Die manuelle Prüfung unter **Systemcheck** oder per `sudo ./update.sh --check` bleibt verfügbar. Die Prüfung liest den Hauptzweig von `dataklo/borg-toolkit` über HTTPS. Bei abweichendem Stand vergleicht sie die Historie mit der GitHub-API. Nicht erreichbare Dienste werden als Fehler gemeldet. Der Prüfer installiert keinen Code.
+**Borg Toolkit** prüft unter **Systemcheck → Nach Updates suchen** die Version in `web/VERSION` und den Git-Stand auf `main`. Ein Git-Checkout verwendet seinen HEAD, eine Paketinstallation die beigefügte `REVISION`. Die Versionsprüfung unterscheidet Vorabversionen wie `rc.3` und `rc.10` und erkennt eine spätere stabile Version. Sie verwendet ein temporäres Git-Repository und führt keinen heruntergeladenen Code aus. Unter **Einstellungen** ist eine tägliche Prüfung voreingestellt. 0 schaltet sie aus.
 
-Ein Git-Checkout verwendet seinen HEAD, das Installationspaket seine beigefügte `REVISION`. Die Git-Basis kann übereinstimmen, obwohl ein Testpaket lokale Änderungen enthält. Die lokale Produktversion steht in `web/VERSION`. `./bin/package.sh /pfad/zum/paket.tar.gz` baut aus dem Checkout ein Paket mit Basisrevision und SHA-256-Datei. Ein fertiges Paket und dessen Prüfsumme immer aus vertrauenswürdiger Quelle beziehen.
+**Zugriff auf das private Repository** benötigt der Dienst als root auf der Backup-VM. Bei HTTPS muss Git bereits ohne Rückfrage authentifiziert sein. Für SSH empfiehlt sich ein eigener Deploy Key mit reinem Lesezugriff für `dataklo/borg-toolkit`. Hinterlege den privaten Schlüssel in der SSH-Konfiguration von root für `github.com`, prüfe den Hostschlüssel anhand der von GitHub veröffentlichten Fingerabdrücke und speichere ihn in `known_hosts`. Bei Archivinstallationen `TOOLKIT_GIT_SSH="1"` in `/etc/borg-toolkit/env` setzen. Ein Checkout mit `git@github.com:dataklo/borg-toolkit.git` verwendet SSH automatisch. Bei einem Fehler mit `sudo /opt/borg-toolkit/update.sh --check` prüfen. Die Installation des Toolkits erfolgt [separat](#8-updates-einspielen).
+
+**BorgBackup und weitere Systempakete** bezieht der Server aus den APT-Quellen der VM. Das Dashboard zeigt die installierte BorgBackup-Paketversion und die von APT angebotene Version. Selbst installierte Programme außerhalb von APT sind von den Paketupdates ausgenommen.
+
+1. Unter **Systemcheck → Systemupdates → Pakete prüfen** den Paketindex aktualisieren und die beiden Vorschauen laden. Unter **Einstellungen → Systemupdates prüfen** optional alle 1–30 Tage prüfen lassen. Der Standardwert 0 bedeutet manuell. Automatische Prüfungen benötigen den Überwachungstimer. Sie installieren nichts.
+2. **Backup-Werkzeuge** umfasst die installierten Pakete aus `install.sh` wie BorgBackup, rclone, cifs-utils, nfs-common, SSH und Python sowie benötigte Abhängigkeiten. **Gesamte VM** verwendet das reguläre `apt-get upgrade` und kann auch andere Dienste betreffen. Beide Varianten überschneiden sich. Es genügt, eine zu wählen.
+3. Unter **Pakete ansehen** die Versionssprünge prüfen. Vor einer Installation die Konfiguration sichern, ein Wartungsfenster wählen und die Auswahl bestätigen. Laufende Backups und Wartungsjobs sperren die Paketverwaltung. Die Vorschau gilt eine Stunde. Bei geänderten Paketen oder abgelaufener Vorschau erneut prüfen.
+4. Nach der Installation vergleicht das Toolkit die installierten Versionen mit der Vorschau. Paketentfernungen und der Wechsel auf Borg 2 sind gesperrt. Geänderte lokale Konfigurationsdateien bleiben bei dpkg-Konflikten erhalten. Dienste können neu starten. Meldet die VM über `/run/reboot-required` einen nötigen Neustart, plane ihn selbst ein. Danach Systemcheck und Restore-Test ausführen. Fehler im Systemjournal und unter `/var/log/apt/` prüfen.
+
+![Paketvorschau vor der Installation mit Beispieldaten](docs/updates.png)
+
+Diese Befehle sind einzeln verwendbar. Die letzten beiden verlangen eine Bestätigung am Terminal.
+
+```bash
+sudo /opt/borg-toolkit/update.sh --check
+sudo /opt/borg-toolkit/update.sh --packages
+sudo /opt/borg-toolkit/update.sh --install-packages tools
+sudo /opt/borg-toolkit/update.sh --install-packages system
+```
+
+`./bin/package.sh /pfad/zum/paket.tar.gz` baut aus dem Checkout ein Paket mit Basisrevision und SHA-256-Datei. Ein fertiges Paket und dessen Prüfsumme immer aus vertrauenswürdiger Quelle beziehen.
 
 ## Standorte verwalten
 
@@ -75,7 +95,7 @@ ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
 - **Speicher** zeigt Wachstum, Auslastung und Restlaufzeit. **Restore** führt durch die Archiv- und Dateiauswahl.
 - Der Dienst `borg-web` speichert geprüfte Einstellungen in `/var/lib/borg-toolkit-web/settings.json`. Das Toolkit validiert diese Datei erneut und führt keine Werte daraus als Shellcode aus. Ein gestoppter Dienst lässt die gespeicherten Werte wirksam.
 - Für Webaufträge stellt `borg-toolkit-runner.socket` einen lokalen Unix-Socket bereit. Nur die festgelegten Aktionen sind möglich. Aufträge laufen unabhängig vom geöffneten Browser. Pro Server wird ein Webauftrag gleichzeitig angenommen. Der letzte Jobstatus und gegebenenfalls die letzte Dateiliste liegen zugriffsbeschränkt unter `/var/lib/borg-toolkit/web-job.json`. Fehlerdetails mit `sudo journalctl -u 'borg-toolkit-runner@*.service' -n 100` prüfen.
-- Schütze den Browserzugriff wie einen Admin-Zugang. Er ermöglicht das Lesen von Archivnamen und Dateilisten, das Starten von Sicherungen und das Ändern der Bereinigung beim nächsten geplanten Lauf.
+- Schütze den Browserzugriff wie einen Admin-Zugang. Er ermöglicht die Installation von Systemupdates, das Lesen von Archivnamen und Dateilisten, das Starten von Sicherungen und das Ändern der Bereinigung beim nächsten geplanten Lauf.
 
 ## Restore-Assistent
 
@@ -362,7 +382,7 @@ cd /opt/borg-toolkit
 sudo ./update.sh main
 ```
 
-`update.sh` setzt einen Git-Checkout mit Upstream voraus. Das Skript führt `git pull --ff-only` aus, aktualisiert die Units und erneuert ein aktiviertes Dashboard. Individuelle Anpassungen in systemd-Drop-ins ablegen. Bei Installationen aus einem Archiv stattdessen den neuen Code separat entpacken und nach dem Austausch `./bin/install-units.sh` aufrufen.
+Zum Aktualisieren des Toolkit-Codes benötigt `update.sh` einen Git-Checkout mit Upstream. Die Prüfungen und APT-Funktionen laufen auch bei einer Archivinstallation. Das Skript führt `git pull --ff-only` aus, aktualisiert die Units und erneuert ein aktiviertes Dashboard. Individuelle Anpassungen in systemd-Drop-ins ablegen. Bei Installationen aus einem Archiv stattdessen den neuen Code separat entpacken und nach dem Austausch `./bin/install-units.sh` aufrufen.
 
 ## Sicherheit / Verschlüsselung
 
@@ -615,6 +635,8 @@ unshare -Ur bash tests/sites.sh
 unshare -Ur bash tests/reliability.sh
 unshare -Ur bash tests/safeguards.sh
 ```
+
+Die Pakettests verwenden einen lokalen APT-Testkatalog und simulieren Installationen. Sie ändern keine installierten Programme. Der Versionsvergleich läuft gegen ein temporäres Git-Repository.
 
 Optional mit installiertem Python-Playwright und Chromium den Browserdurchlauf über `CHROMIUM=/usr/bin/chromium python3 tests/browser.py` starten. Er verwendet ein temporäres Dashboard und simuliert das Vorschauergebnis. Der Standorttest prüft separat die echte Web-API mit Borg.
 

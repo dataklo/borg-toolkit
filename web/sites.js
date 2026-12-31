@@ -370,7 +370,7 @@ async function importSites(event) {
     const doc=JSON.parse(await file.text());
     const next=await siteRequest("/api/import",{document:doc,confirm:false});
     if (review!==$("review") || !$("editor").open) return;
-    const globals={monitorMinutes:"Erreichbarkeit (Min.)",alerts:"Meldungen",updateDays:"Updates (Tage)",load:"Lastgrenze (%)",stagger:"Startabstand (Min.)",jobs:"Parallele Jobs",compression:"Standardkompression",hours:"Warnschwelle in Stunden"};
+    const globals={monitorMinutes:"Erreichbarkeit (Min.)",alerts:"Meldungen",updateDays:"Toolkit-Prüfung (Tage)",packageDays:"APT-Prüfung (Tage)",load:"Lastgrenze (%)",stagger:"Startabstand (Min.)",jobs:"Parallele Jobs",compression:"Standardkompression",hours:"Warnschwelle in Stunden"};
     const changes=Object.keys(globals).filter(k=>Object.hasOwn(doc.settings,k)).map(k=>
       `<div>${globals[k]} · ${esc(next[k])}</div>`).join("");
     const rows=Object.keys(doc.settings.sites||{}).map(name=>{
@@ -413,4 +413,3 @@ function sourceHelp() {
       "<small>Danach die Ansicht aktualisieren. Beim ersten Systemcheck fehlen eventuell noch Ziele.</small>";
   };
 }
-

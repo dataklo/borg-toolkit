@@ -41,4 +41,3 @@ pace_workers(){
   done
   if [[ -n "$last_reason" ]]; then journal waiting "" "" 0 ""; fi
 }
-

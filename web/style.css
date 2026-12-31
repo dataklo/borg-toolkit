@@ -373,7 +373,7 @@ progress.critical {accent-color:#db4d4d}
 .probe-name .tile {color:var(--blue);background:var(--light)}
 .probe p {font-size:14px;padding:18px 24px;color:var(--muted)}
 .probe .card-head {flex-wrap:wrap;gap:14px}
-.probe .bad {color:#b72639}
+.probe .bad,.packages .bad {color:#b72639}
 .site-status .command+.command {border-top:1px solid var(--line)}
 @media(max-width:850px){
   .probe-row {grid-template-columns:1fr 1fr;padding:16px;gap:12px}
@@ -409,4 +409,21 @@ progress.critical {accent-color:#db4d4d}
 }
 @media(max-width:380px) {
   .profile-tabs {grid-template-columns:repeat(2,1fr)}
+}
+
+.packages {grid-column:1/-1;overflow-wrap:anywhere}
+.packages .card-head,.package-option .between {flex-wrap:wrap;gap:12px}
+.package-body,.package-option {display:grid;gap:12px;padding:20px 24px}
+.package-option {background:#f4f7fc;border-radius:12px;padding:18px;align-content:start}
+.package-option .link {justify-self:start}
+.package-version,.package-list {font-size:14px}
+.package-version b {margin-right:8px}
+.package-list {max-height:38vh;overflow-y:auto;border-block:1px solid var(--line)}
+.package-list div {display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;padding:10px 0;overflow-wrap:anywhere}
+.package-list div+div {border-top:1px solid var(--line)}
+.package-list span {color:var(--muted)}
+#installPackages:disabled {cursor:not-allowed}
+@media(max-width:700px) {
+  .package-body {padding:16px}
+  .package-option {padding:12px}
 }

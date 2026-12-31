@@ -227,4 +227,3 @@ def plan(data, prefs, work, mode, requested, compression, hours):
         (work / (name+".policy")).write_text("".join(f"{k}={v}\n" for k,v in fields.items()))
     require(not requested or names, "Unbekanntes oder noch nicht freigeschaltetes Ziel.")
     (work / "selected").write_text("".join(n+"\n" for n in names))
-

@@ -88,6 +88,39 @@ def main(work, playwright):
     assert page.is_hidden("#retentionPreview")
     page.keyboard.press("Escape")
     assert state.preferences() == document["settings"]
+    page.unroute("**/api/action", preview)
+    now = int(time.time())
+    changes = [dict(name="borgbackup", old="1.2.4", new="1.4.0")]
+    plan = dict(changes=changes, blocked=False, deferred=0)
+    catalog = dict(status="ready", time=now, expires=now+3600, id="a"*32,
+                   installed=dict(borgbackup="1.2.4"), candidate="1.4.0", held=[],
+                   plans=dict(tools=plan, system=plan), reboot=True)
+    state.atomic(state.JOURNAL, dict(state.read_status(), packages=catalog))
+    received = []
+
+    def installation(route):
+        req = route.request.post_data_json
+        received.append(jobs.validate(req))
+        job = dict(action="applyPackages", id="accepted", status="ok", end=now)
+        state.atomic(state.JOB, job)
+        route.fulfill(status=202, json=job)
+
+    page.route("**/api/action", installation)
+    page.click('nav a[href="#checks"]')
+    page.wait_for_selector(".packages:has-text('1.4.0')")
+    for width in (320, 1360):
+        page.set_viewport_size(dict(width=width, height=920))
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.click("[data-package-scope=system]")
+        assert page.is_disabled("#installPackages")
+        assert "1.2.4" in page.inner_text(".package-list")
+        page.keyboard.press("Escape")
+    assert not received
+    page.click("[data-package-scope=tools]")
+    page.check("#approvePackages")
+    page.click("#installPackages")
+    page.wait_for_selector('#jobStatus:has-text("Paketinstallation")')
+    assert received == [("applyPackages", "", "tools", "a"*32)]
     assert not errors, errors
     browser.close()
     http.shutdown()

@@ -9,6 +9,8 @@ name="$2"
 arch="$3"
 path="$4"
 case "$action" in
+  packages) exec python3 web/packages.py packages ;;
+  applyPackages) exec python3 web/packages.py applyPackages "$arch" "$path" ;;
   monitor|updates|safetest) exec bin/supervise.sh "$action" "$name" ;;
   enable|disable)
     systemctl "$action" --now backup.timer healthcheck.timer capacity-forecast.timer borg-supervise.timer

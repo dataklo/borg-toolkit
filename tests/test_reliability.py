@@ -85,12 +85,11 @@ class ResilienceTests(unittest.TestCase):
     def test_update_check_direction_and_offline(self):
         with patch.object(supervise,"ROOT",self.root):
             (self.root/"REVISION").write_text("a"*40)
-            with patch.object(supervise,"git",return_value="a"*40):
-                self.assertEqual(supervise.version_check()["status"],"current")
-            for relation, expected in (("ahead","available"),("behind","local"),("diverged","diverged")):
-                with patch.object(supervise,"git",return_value="b"*40), \
-                     patch("urllib.request.urlopen",return_value=io.StringIO('{"status":"'+relation+'"}')):
-                    self.assertEqual(supervise.version_check()["status"], expected)
+            self.assertEqual(supervise.git_status(self.root, "a", "a", False), "current")
+            for ancestor, expected in (([True], "local"), ([False, True], "available"),
+                                       ([False, False], "diverged")):
+                with patch.object(supervise, "is_ancestor", side_effect=ancestor):
+                    self.assertEqual(supervise.git_status(self.root, "a", "b", True), expected)
             with patch.object(supervise,"git",side_effect=TimeoutError), redirect_stdout(io.StringIO()):
                 self.assertFalse(supervise.update_check({},100))
                 self.assertEqual(state.read_status()["update"]["status"],"error")

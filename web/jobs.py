@@ -16,6 +16,16 @@ def safe_path(path):
 
 
 def validate(request):
+    if type(request) is dict and request.get("action") == "packages":
+        if set(request) != {"action"}:
+            raise ValueError("Keine Paketparameter erlaubt.")
+        return "packages", "", "", ""
+    if type(request) is dict and request.get("action") == "applyPackages":
+        if (set(request) != {"action", "scope", "plan", "confirm"} or request["confirm"] is not True
+                or request["scope"] not in ("tools", "system") or type(request["plan"]) is not str
+                or not re.fullmatch("[0-9a-f]{32}", request["plan"])):
+            raise ValueError("Paketvorschau prüfen und Installation bestätigen.")
+        return "applyPackages", "", request["scope"], request["plan"]
     if type(request) is dict and request.get("action") == "preview":
         rules = request.get("rules")
         if (set(request) != {"action", "name", "rules"} or not targets.valid_name(request.get("name"))
