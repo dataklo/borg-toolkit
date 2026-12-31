@@ -98,6 +98,60 @@ def interrupted(run):
             repo["status"] = "interrupted"
 
 
+def run_forecast(data, now):
+    """Estimate remaining wall time from recent successful per-target runs."""
+    runs = data.get("runs", [])
+    if not runs or runs[0].get("status") != "running":
+        return None
+    current = runs[0]
+    tasks, sample_counts, running = [], [], []
+    for repo in current.get("repos", []):
+        status = repo.get("status")
+        if status not in ("running", "pending"):
+            continue
+        samples = []
+        for past in runs[1:]:
+            prior = next((item for item in past.get("repos", [])
+                          if item.get("name") == repo.get("name") and item.get("status") == "ok"
+                          and isinstance(item.get("start"), (int, float))
+                          and isinstance(item.get("end"), (int, float))), None)
+            if prior and prior["end"] > prior["start"]:
+                samples.append(prior["end"] - prior["start"])
+                if len(samples) == 5:
+                    break
+        if not samples:
+            prior = data.get("lastGood", {}).get(repo.get("name"), {})
+            if isinstance(prior.get("start"), (int, float)) and isinstance(prior.get("end"), (int, float)) and prior["end"] > prior["start"]:
+                samples.append(prior["end"] - prior["start"])
+        if not samples:
+            return None
+        samples.sort()
+        middle = len(samples) // 2
+        typical = (samples[middle] if len(samples) % 2 else
+                   (samples[middle - 1] + samples[middle]) / 2)
+        sample_counts.append(len(samples))
+        if status == "running":
+            elapsed = max(0, now - repo.get("start", now))
+            if elapsed >= typical:
+                return dict(uncertain=True, samples=min(sample_counts))
+            running.append(max(0, typical - elapsed))
+        else:
+            tasks.append(typical)
+
+    if not sample_counts:
+        return None
+    slots_count = min(max(1, int(current.get("jobs", 1))), len(sample_counts))
+    slots = running[:slots_count]
+    slots.extend([0] * (slots_count - len(slots)))
+    for task in sorted(tasks, reverse=True):
+        slot = min(range(slots_count), key=slots.__getitem__)
+        slots[slot] += task
+    waiting = current.get("waiting") or {}
+    pause = max(0, waiting.get("until", now) - now)
+    return dict(uncertain=False, seconds=int(max(slots, default=0) + pause),
+                samples=min(sample_counts))
+
+
 def read_job():
     try:
         job = json.loads(JOB.read_bytes())
@@ -130,6 +184,7 @@ def snapshot():
     except (ValueError, OSError, RecursionError):
         data.update(overrides={}, invalid=True)
     data["now"] = int(time.time())
+    data["forecast"] = run_forecast(data, data["now"])
     data["defaults"] = dict(monitorMinutes=15, updateDays=1, packageDays=0, alerts=1, **data["defaults"])
     if "packages" in data:
         data["packages"]["reboot"] = Path("/run/reboot-required").exists()

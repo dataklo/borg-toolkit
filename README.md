@@ -31,6 +31,8 @@ Die Systemplatte enthält **keinen eingeplanten Platz für lokale Repositories o
 
 Verschlüsselte Backups mit Borg 1.x für einen Linux-Server. Das Toolkit sichert lokale Verzeichnisse und eingebundene SMB- oder NFS-Quellen auf ein oder mehrere Ziele. Es unterstützt lokale Borg-Repositories, SSH, SMB, NFS und experimentell rclone-Mounts. E-Mail, Telegram und ntfy sind optional.
 
+Während eines laufenden Backups zeigt das Dashboard ab RC14 eine geschätzte Endzeit. Die Prognose nutzt die letzten erfolgreichen Laufzeiten je Ziel und berücksichtigt die parallelen Jobs. Sie wird nach jedem Status-Update neu berechnet. Für Ziele ohne erfolgreichen Vergleichslauf ist noch keine Prognose möglich; bei deutlich längeren Läufen wird sie als unsicher markiert.
+
 **[Neu aufsetzen und die erste Datei zurückholen](docs/NEUSTART.md)** · Anleitung für eine leere VM mit Beispiel für tägliche, wöchentliche und monatliche Ziele. Die Konfiguration eines alten Servers wird dafür nicht benötigt.
 
 **[Wartungsliste im Borg-Toolkit-Repo](maintenance/TODO.md)** · Die externe Ausfallüberwachung ist für einen späteren Schritt vorgesehen.

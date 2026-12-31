@@ -79,6 +79,12 @@ function hero() {
     const queued = run.repos.filter(x=>x.status==="pending").length;
     sub = active + " aktiv · " + queued + " in der Warteschlange · Start " + date(run.start);
     if (run.waiting) sub+=" · "+esc(run.waiting.name)+(run.waiting.reason==="load"?" wartet auf geringere Last":" wartet auf den Startabstand");
+    const forecast=data.forecast;
+    if (forecast?.uncertain) sub+=" · Laufzeitprognose unsicher: länger als bisherige Vergleichsläufe";
+    else if (forecast) {
+      const finish=new Date((data.now+forecast.seconds)*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+      sub+=` · Voraussichtliches Ende ca. ${finish} Uhr (noch ${duration(forecast.seconds)}, Schätzung aus ${forecast.samples} erfolgreichen ${forecast.samples===1?"Lauf":"Läufen"})`;
+    } else sub+=" · Laufzeitprognose nach einem erfolgreichen Vergleichslauf verfügbar";
   }
   if (status==="error") sub = (phases[run.step]||"Fehler") + " · " + sub;
   const metrics = run ? [["server","Ziele erfolgreich",number],["clock","Dauer",elapsed(run)],

@@ -119,6 +119,21 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn(b"not-for-web", raw)
         self.assertEqual(json.loads(raw)["runs"][0]["repos"][0]["added"], 67)
 
+    def test_running_backup_forecast_uses_recent_per_target_durations(self):
+        now = 2_000_000_000
+        data = {"runs": [
+            {"status":"running", "jobs":2, "repos":[
+                {"name":"local", "status":"running", "start":now-20},
+                {"name":"remote", "status":"pending"}]},
+            {"status":"ok", "repos":[
+                {"name":"local", "status":"ok", "start":now-1000, "end":now-900},
+                {"name":"remote", "status":"ok", "start":now-1000, "end":now-700}]}
+        ]}
+        self.assertEqual(state.run_forecast(data, now),
+                         {"uncertain":False, "seconds":300, "samples":1})
+        data["runs"][1]["repos"][1]["status"] = "error"
+        self.assertIsNone(state.run_forecast(data, now))
+
 
 if __name__ == "__main__":
     unittest.main()
