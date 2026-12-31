@@ -1,8 +1,9 @@
 [Unit]
-Description=Run borg-toolkit backup daily
+Description=Check borg-toolkit target schedules
 
 [Timer]
-OnCalendar=*-*-* 02:30:00
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
 Persistent=true
 
 [Install]

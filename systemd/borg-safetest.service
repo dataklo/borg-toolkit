@@ -1,0 +1,9 @@
+[Unit]
+Description=Borg Toolkit automatic restore test
+After=borg-supervise.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/borg-toolkit/bin/supervise.sh tests
+Nice=10
+IOSchedulingClass=idle

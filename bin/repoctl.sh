@@ -13,6 +13,7 @@ usage(){
   cat <<EOF
 Usage:
   repoctl.sh list
+  repoctl.sh add-local [--write-only] <name> <absolute-path>
   repoctl.sh add-ssh [--write-only] <name> <repo_url>
   repoctl.sh add-ssh-interactive
   repoctl.sh add-borgbase-interactive [--write-only]
@@ -31,7 +32,7 @@ Usage:
 Notes:
 - NFS opts default: NFS_DEFAULT_OPTS from env (fstab-only options are ignored on live mounts)
 - S3 repos are mounted via systemd: rclone-mount@<name>.service
-- purge deletes the repo directory for SMB/S3 mounts only. SSH purge is intentionally not supported.
+- purge deletes the repo directory for SMB subdirectories only. SSH purge is intentionally not supported.
 
 Examples:
   repoctl.sh add-ssh hetzner "ssh://u12345@u12345.your-storagebox.de:23/./home/borg/repo"
@@ -141,14 +142,7 @@ save_repo_ssh(){
   mkdir -p "$REPOS_DIR"
   local cfg="${REPOS_DIR}/${name}.conf"
   [[ ! -f "$cfg" ]] || die "Repo exists: $name"
-  {
-    printf 'REPO_NAME="%s"\n' "$name"
-    printf 'TYPE="ssh"\n'
-    printf 'REPO_URL="%s"\n' "$repo_url"
-    if [[ -n "$key_file" ]]; then
-      printf 'SSH_KEY_PATH="%s"\n' "$key_file"
-    fi
-  } >"$cfg"
+  write_fields "REPO_NAME=$name" TYPE=ssh "REPO_URL=$repo_url" "SSH_KEY_PATH=$key_file" >"$cfg"
   echo "Added repo: $name (ssh)"
 }
 
@@ -158,37 +152,8 @@ save_repo_nfs(){
   mkdir -p "$REPOS_DIR"
   local cfg="${REPOS_DIR}/${name}.conf"
   [[ ! -f "$cfg" ]] || die "Repo exists: $name"
-  cat >"$cfg" <<EOF
-REPO_NAME="$name"
-TYPE="nfs"
-REMOTE="$remote"
-MOUNTPOINT="$mountpoint"
-SUBDIR="$subdir"
-OPTIONS="$opts"
-REPO_URL="${mountpoint}/${subdir}"
-EOF
+  write_fields "REPO_NAME=$name" "TYPE=nfs" "REMOTE=$remote" "MOUNTPOINT=$mountpoint" "SUBDIR=$subdir" "OPTIONS=$opts" "REPO_URL=${mountpoint}/${subdir}" >"$cfg"
   echo "Added repo: $name (nfs)"
-}
-
-parse_ssh_repo_url(){
-  local repo_url="$1"
-  local rest hostpart path
-  [[ "$repo_url" == ssh://* ]] || return 1
-  rest="${repo_url#ssh://}"
-  [[ "$rest" == *@* ]] || return 1
-  SSH_USER_PARSED="${rest%%@*}"
-  rest="${rest#*@}"
-  hostpart="${rest%%/*}"
-  path="/${rest#*/}"
-  if [[ "$hostpart" == *:* ]]; then
-    SSH_HOST_PARSED="${hostpart%%:*}"
-    SSH_PORT_PARSED="${hostpart##*:}"
-  else
-    SSH_HOST_PARSED="$hostpart"
-    SSH_PORT_PARSED="22"
-  fi
-  SSH_REPO_PATH_PARSED="${path#/./}"
-  SSH_REPO_PATH_PARSED="/${SSH_REPO_PATH_PARSED#/}"
 }
 
 validate_repo_cfg(){
@@ -201,6 +166,9 @@ validate_repo_cfg(){
   [[ -n "${REPO_URL:-}" ]] || { echo "❌ ${name}: REPO_URL fehlt"; return 1; }
 
   case "${TYPE}" in
+    local)
+      [[ "$REPO_URL" == /* && "$REPO_URL" != / ]] || { echo "Invalid local path"; err=1; }
+      ;;
     ssh)
       [[ "${REPO_URL}" == ssh://* ]] || { echo "❌ ${name}: ungültige SSH REPO_URL"; err=1; }
       if [[ -n "${SSH_KEY_PATH:-}" && ! -f "${SSH_KEY_PATH}" ]]; then
@@ -294,8 +262,11 @@ interactive_add_ssh(){
   prompt_required user "Remote SSH User" "backup"
   prompt_required base_dir "Remote Base Dir (Borg Repo Pfad, z.B. /srv/borg/repo1)"
 
-  base_dir="/${base_dir#/}"
-  repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
+  if [[ "$base_dir" == /* ]]; then
+    repo_url="ssh://${user}@${host}:${port}${base_dir}"
+  else
+    repo_url="ssh://${user}@${host}:${port}/./${base_dir}"
+  fi
   save_repo_ssh "$name" "$repo_url" "$key_file"
   prompt_optional capacity_gb "Maximale Repo-Größe in GB (optional, z.B. 500)"
   set_repo_capacity_gb "${REPOS_DIR}/${name}.conf" "$capacity_gb"
@@ -353,7 +324,7 @@ interactive_add_borgbase(){
     return 0
   fi
 
-  /opt/borg-toolkit/bin/repoinit.sh "$name"
+  "$SCRIPT_DIR/repoinit.sh" "$name"
 }
 
 interactive_add_rsyncnet(){
@@ -498,7 +469,7 @@ interactive_add_hetzner(){
   fi
 
   while true; do
-    if /opt/borg-toolkit/bin/repoinit.sh "$name"; then
+    if "$SCRIPT_DIR/repoinit.sh" "$name"; then
       break
     fi
     echo "Initiale Einrichtung fehlgeschlagen."
@@ -559,51 +530,26 @@ interactive_remove(){
     return 0
   fi
 
-  load_conf "$cfg"
   rm -f "$cfg"
-  echo "Removed repo config: $selected"
-
-  if ! prompt_yes_no "Also delete repository data and repo folders?" "n"; then
-    return 0
-  fi
-
-  case "${TYPE}" in
-    ssh)
-      if parse_ssh_repo_url "${REPO_URL}"; then
-        if prompt_yes_no "Delete remote path ${SSH_REPO_PATH_PARSED} on ${SSH_USER_PARSED}@${SSH_HOST_PARSED}:${SSH_PORT_PARSED}?" "n"; then
-          ssh -p "${SSH_PORT_PARSED}" -o StrictHostKeyChecking=accept-new "${SSH_USER_PARSED}@${SSH_HOST_PARSED}" "rm -rf --one-file-system '${SSH_REPO_PATH_PARSED}'"
-          echo "Deleted remote SSH repo path: ${SSH_REPO_PATH_PARSED}"
-        fi
-      else
-        echo "Could not parse REPO_URL (${REPO_URL}). Delete remote data manually."
-      fi
-      ;;
-    nfs|smb)
-      /opt/borg-toolkit/bin/mountctl.sh mount-repo "$selected" || true
-      if [[ -n "${REPO_URL:-}" && -d "${REPO_URL}" ]]; then
-        rm -rf --one-file-system "${REPO_URL}"
-        echo "Deleted repo directory: ${REPO_URL}"
-      fi
-      if [[ -n "${MOUNTPOINT:-}" && -d "${MOUNTPOINT}" ]]; then
-        rmdir "${MOUNTPOINT}" 2>/dev/null || true
-      fi
-      ;;
-    s3)
-      systemctl stop "rclone-mount@${selected}.service" || true
-      if [[ -n "${MOUNTPOINT:-}" && -d "${MOUNTPOINT}" ]]; then
-        rm -rf --one-file-system "${MOUNTPOINT}"
-        echo "Deleted mountpoint: ${MOUNTPOINT}"
-      fi
-      ;;
-    *)
-      echo "Unknown repo type '${TYPE}'. Data deletion skipped."
-      ;;
-  esac
+  echo "Removed repo config: $selected. Repository data unchanged."
 }
 
 case "$CMD" in
   list)
     ls -1 "$REPOS_DIR" 2>/dev/null | sed 's/\.conf$//' || true
+    ;;
+
+  add-local)
+    require_root
+    mode=0
+    if [[ "${1:-}" == --write-only ]]; then mode=1; shift; fi
+    valid_name "${1:-}"
+    [[ "${2:-}" == /* && "$2" != / ]] || die "Absolute repository path required"
+    mkdir -p "$REPOS_DIR"
+    cfg="$REPOS_DIR/$1.conf"
+    [[ ! -e "$cfg" ]] || die "Repo exists: $1"
+    write_fields "REPO_NAME=$1" TYPE=local "REPO_URL=$2" "WRITE_ONLY=$mode" > "$cfg"
+    echo "Added repo: $1 (local)"
     ;;
 
   add-ssh)
@@ -669,16 +615,7 @@ case "$CMD" in
     mkdir -p "$REPOS_DIR"
     CFG="${REPOS_DIR}/${NAME}.conf"
     [[ ! -f "$CFG" ]] || die "Repo exists: $NAME"
-    cat >"$CFG" <<EOF
-REPO_NAME="$NAME"
-TYPE="smb"
-REMOTE="$REMOTE"
-MOUNTPOINT="$MOUNTPOINT"
-SUBDIR="$SUBDIR"
-OPTIONS="$OPTS"
-CREDENTIALS="$CREDFILE"
-REPO_URL="${MOUNTPOINT}/${SUBDIR}"
-EOF
+    write_fields "REPO_NAME=$NAME" "TYPE=smb" "REMOTE=$REMOTE" "MOUNTPOINT=$MOUNTPOINT" "SUBDIR=$SUBDIR" "OPTIONS=$OPTS" "CREDENTIALS=$CREDFILE" "REPO_URL=${MOUNTPOINT}/${SUBDIR}" >"$CFG"
     echo "Added repo: $NAME (smb)"
     apply_write_only_if_requested "${REPOS_DIR}/${NAME}.conf" "$WRITE_ONLY_MODE"
     ;;
@@ -714,14 +651,7 @@ EOF
     mkdir -p "$REPOS_DIR"
     CFG="${REPOS_DIR}/${NAME}.conf"
     [[ ! -f "$CFG" ]] || die "Repo exists: $NAME"
-    cat >"$CFG" <<EOF
-REPO_NAME="$NAME"
-TYPE="s3"
-RCLONE_REMOTE="$RCLONE_REMOTE"
-MOUNTPOINT="$MOUNTPOINT"
-RCLONE_OPTS="$RCLONE_OPTS"
-REPO_URL="$MOUNTPOINT"
-EOF
+    write_fields "REPO_NAME=$NAME" "TYPE=s3" "RCLONE_REMOTE=$RCLONE_REMOTE" "MOUNTPOINT=$MOUNTPOINT" "RCLONE_OPTS=$RCLONE_OPTS" "REPO_URL=$MOUNTPOINT" >"$CFG"
     echo "Added repo: $NAME (s3 via rclone mount)"
     echo "Enable mount: systemctl enable --now rclone-mount@${NAME}.service"
     apply_write_only_if_requested "${REPOS_DIR}/${NAME}.conf" "$WRITE_ONLY_MODE"
@@ -737,6 +667,8 @@ EOF
       exit $?
     fi
     shopt -s nullglob
+    configs=("$REPOS_DIR"/*.conf)
+    (( ${#configs[@]} )) || die "No repositories configured"
     rc=0
     for cfg in "${REPOS_DIR}"/*.conf; do
       validate_repo_cfg "$cfg" || rc=1
@@ -758,18 +690,7 @@ EOF
     CFG="${REPOS_DIR}/${NAME}.conf"
     [[ -f "$CFG" ]] || die "No such repo: $NAME"
     [[ $# -gt 0 ]] || die "Provide key=value updates"
-    tmp="$(mktemp)"
-    cp "$CFG" "$tmp"
-    for kv in "$@"; do
-      key="${kv%%=*}"; val="${kv#*=}"
-      [[ "$key" != "$kv" ]] || die "Invalid update (need key=value): $kv"
-      if grep -qE "^${key}=" "$tmp"; then
-        sed -i "s|^${key}=.*|${key}=\"${val}\"|g" "$tmp"
-      else
-        echo "${key}=\"${val}\"" >>"$tmp"
-      fi
-    done
-    mv "$tmp" "$CFG"
+    update_fields "$CFG" "$@"
     echo "Updated repo: $NAME"
     ;;
 
@@ -795,15 +716,18 @@ EOF
     CFG="${REPOS_DIR}/${NAME}.conf"
     [[ -f "$CFG" ]] || die "No such repo: $NAME"
     load_conf "$CFG"
-    [[ "${TYPE}" != "ssh" ]] || die "Refusing to purge SSH repo automatically. Remove config only and delete manually on the host."
-    # ensure mounted and delete repo dir only
-    if [[ "${TYPE}" == "smb" ]]; then
-      /opt/borg-toolkit/bin/mountctl.sh mount-repo "$NAME"
-      rm -rf --one-file-system "${REPO_URL}"
-    elif [[ "${TYPE}" == "s3" ]]; then
-      systemctl stop "rclone-mount@${NAME}.service" || true
-      rm -rf --one-file-system "${MOUNTPOINT}"
-    fi
+    [[ "$TYPE" == smb ]] || die "Only SMB repository subdirectories can be purged here."
+    if repo_write_only; then die "Append-only repository. Purge refused."; fi
+    python3 "$TOOLKIT_DIR/web/state.py" allow-purge "$NAME"
+    exec 9>>"$STATE_DIR/backup.lock"
+    flock -n 9 || die "Backup or maintenance active"
+    mount_repo "$CFG"
+    target="$(realpath -e -- "$REPO_URL")"
+    root="$(realpath -e -- "$MOUNTPOINT")"
+    [[ "$target" == "$root/"* && -f "$target/config" && -d "$target/data" ]] || die "Unsafe repository path"
+    python3 "$TOOLKIT_DIR/web/retention.py" check "$NAME" "$target" >/dev/null
+    python3 "$TOOLKIT_DIR/web/state.py" allow-purge "$NAME"
+    rm -rf --one-file-system -- "$target"
     rm -f "$CFG"
     echo "Purged repo (local mount contents) and removed config: $NAME"
     ;;

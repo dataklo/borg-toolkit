@@ -1,41 +1,118 @@
-# borg-toolkit
+# Borg Toolkit
 
-Ein kleines, praxisorientiertes Bash-Toolkit für **verschlüsselte Borg-Backups** von lokalen Pfaden oder gemounteten Quellen zu **mehreren Repositories** (SSH / SMB / NFS / S3 via rclone), mit:
+Verschlüsselte Backups mit Borg 1.x für einen Linux-Server. Das Toolkit sichert lokale Verzeichnisse und eingebundene SMB- oder NFS-Quellen auf ein oder mehrere Ziele. Es unterstützt lokale Borg-Repositories, SSH, SMB, NFS und experimentell rclone-Mounts. Telegram und ntfy sind optional.
 
-- **Telegram-Benachrichtigungen** (mehrere Empfänger)
-- **Locking** (verhindert parallele Läufe)
-- **Retention-Pruning** (within/täglich/wöchentlich/monatlich)
-- **Healthchecks** (warnen, wenn das Backup zu alt ist)
-- **Reporting** (Laufzeit, Delta-Größe, Repo-Größen, neueste Archive)
-- **Pre-/Post-Hooks** (z. B. DB-Dumps)
-- **Optionale rclone-Mounts** als systemd-Services für S3-Repos
-- **Remote-Repo-Bootstrap** für einen frischen Ubuntu-Host (per SSH)
+**[Neu aufsetzen und die erste Datei zurückholen](docs/NEUSTART.md)** · Anleitung für eine leere VM mit Beispiel für tägliche, wöchentliche und monatliche Ziele. Die Konfiguration eines alten Servers wird dafür nicht benötigt.
 
-> Dieses Repository kann sicher öffentlich sein. **Geheimnisse liegen ausschließlich in `/etc/borg-toolkit/env`** auf deinem Runner und werden nie committed.
->
-> Hinweis: Bisher wurden **BorgBase**, **Hetzner Storage Box** und **NFS** vor allem beim **Anlegen/Initialisieren von Repos** getestet (noch nicht vollumfänglich).
->
-> **Noch nicht vollumfänglich getestet:** kompletter Restore-Flow inkl. Config-Export und anschließendem Import auf einem neuen System.
+**[Wartungsliste im Borg-Toolkit-Repo](maintenance/TODO.md)** · Die externe Ausfallüberwachung ist für einen späteren Schritt vorgesehen.
 
----
+## Betrieb und Überwachung
 
-## Empfohlener Repository-Name + Beschreibung
+![Endpunkte, Wiederherstellungstests und Versionsstand mit Beispieldaten](docs/systemcheck.png)
 
-**Namensideen**
-- `borg-toolkit`
-- `borg-backup-toolkit`
-- `borg-multi-target-backup`
-- `proxmox-borg-backup-runner`
+Unter **Systemcheck** findest du die letzte Messung jeder Quelle und jedes überwachten Ziels. **Jetzt messen** prüft sie sofort. Standardmäßig läuft die Messung alle 15 Minuten. Der Server prüft freigegebene und aktive Ziele mit `borg info` und liest die Quellverzeichnisse. Eine Zeitüberschreitung nach 45 Sekunden, fehlende Berechtigungen oder ein falscher Mount erscheinen als Fehler. Bei laufenden Jobs prüft er nur die Erreichbarkeit des SSH-Ports oder den Zugriff auf die Repository-Konfiguration, um keine Borg-Sperre zu stören. Eine solche Messung zeigt „Verbindung erkannt“.
 
-**Kurzbeschreibung (GitHub „About“)**
-> Verschlüsselte Borg-Backups von SMB-Quellen zu mehreren Zielen (SSH/SMB/S3 via rclone) mit Telegram-Benachrichtigungen, systemd-Timern, Retention-Pruning, Healthchecks und Restore-Tools.
+Die Überwachung unterscheidet einzelne Fehler, den Ausfall aller beobachteten Ziele und die Rückkehr von Endpunkten. Sie meldet Änderungen über die eingerichteten Benachrichtigungskanäle. Unter **Einstellungen** lassen sich Intervall und Benachrichtigungen der Überwachung anpassen. 0 Minuten schaltet automatische Messungen aus. Der Schalter im Standortprofil nimmt einzelne Ziele aus der Überwachung. Lokale Messungen können keinen Ausfall des gesamten Servers melden. Siehe auch [Maintenance-To-do](maintenance/TODO.md).
 
----
+**Restore testen** stellt aus dem letzten vom Toolkit als erfolgreich erfassten Archiv eine zufällig ausgewählte, nicht leere reguläre Datei in eine temporäre Datei unter `/var/lib/borg-toolkit` wieder her. Das Toolkit vergleicht die Dateigröße und SHA-256 mit den von Borg aus dem Archiv ermittelten Werten. Danach wird die temporäre Datei automatisch geschlossen und entfernt. Der Test prüft die gespeicherte Archiv- und Repository-ID. Fehlt das erwartete Archiv, schlägt der Test fehl. Nur ohne erfassten Erfolg nimmt ein manueller Test das jüngste Archiv. Für eine unabhängige fachliche Prüfung zusätzlich mit einer bekannten Originaldatei vergleichen.
+
+Im Standortdialog lässt sich der automatische Test aktivieren. Voreingestellt ist „Aus“. Wähle eine Stichprobe oder zusätzlich einen vollständigen Lesetest per `borg extract --dry-run`. Der Abstand beträgt 1–90 Tage oder 0 für das jeweils jüngste Archiv nach erfolgreicher Sicherung. Der erste automatische Test setzt einen im Toolkit erfassten Erfolg voraus. Es wird höchstens ein automatischer Test gleichzeitig ausgeführt. Fehlgeschlagene Tests werden frühestens nach einer Stunde erneut versucht. Ist keine passende Datei vorhanden, wird der Test als fehlgeschlagen gemeldet. Bei großen Mediendateien das Größenlimit anpassen. Während des Tests bleibt die Sicherungssperre belegt. Ein fälliger Auftrag folgt beim nächsten freien Timerdurchlauf.
+
+![Einstellungen für Checkpoints und sichere Wiederherstellung](docs/testsettings.png)
+
+### Version prüfen und aktualisieren
+
+Unter **Einstellungen** wählst du den Abstand für die Versionsprüfung in Tagen. Standard ist 1, mit 0 deaktivierst du die automatische Prüfung. Die manuelle Prüfung unter **Systemcheck** oder per `sudo ./update.sh --check` bleibt verfügbar. Die Prüfung liest den Hauptzweig von `dataklo/borg-toolkit` über HTTPS. Bei abweichendem Stand vergleicht sie die Historie mit der GitHub-API. Nicht erreichbare Dienste werden als Fehler gemeldet. Der Prüfer installiert keinen Code.
+
+Ein Git-Checkout verwendet seinen HEAD, das Installationspaket seine beigefügte `REVISION`. Die Git-Basis kann übereinstimmen, obwohl ein Testpaket lokale Änderungen enthält. Die lokale Produktversion steht in `web/VERSION`. `./bin/package.sh /pfad/zum/paket.tar.gz` baut aus dem Checkout ein Paket mit Basisrevision und SHA-256-Datei. Ein fertiges Paket und dessen Prüfsumme immer aus vertrauenswürdiger Quelle beziehen.
+
+## Standorte verwalten
+
+![Standorte mit drei unterschiedlichen Profilen und Quellzuordnungen](docs/standorte.png)
+
+- Unter **Standorte** lassen sich Ziele anlegen, duplizieren, pausieren und bearbeiten. Pro Ziel wählst du Quellen, Zeitplan, Kompression, Blockgröße für die Deduplizierung, Aufbewahrung, SSH-Upload-Limit, Kapazität und Wiederholungsversuche.
+- Sichere neue Ziele einmal mit `sudo /opt/borg-toolkit/bin/activate.sh NAME` ab. Kontrolliere die Adresse und bestätige mit dem Namen. Das initialisiert ein verschlüsseltes Repository und exportiert seinen Schlüssel. Der Webdienst selbst erhält keinen SSH-Schlüssel. Für Quellen gibt es einen Befehlsassistenten.
+- **Exportieren** und **Importieren** nutzen ein versioniertes JSON mit Webeinstellungen sowie Standortprofilen. Der Import zeigt eine Vorschau. Gleichnamige Profile werden aktualisiert, andere bleiben erhalten. Die Zieladresse und der Nur-Anhängen-Modus freigegebener Ziele sind gesperrt. Quellpfade, Zugangsdaten, private Schlüssel und Hooks bleiben im separaten [Notfallarchiv](#notfallarchiv).
+- Der Standortdialog bietet Vorlagen für schnelle tägliche Sicherungen, ein Wochenprofil und ein kompaktes Monatsarchiv. Unter **Einstellungen** wird die Standardkompression für Ziele ohne eigenen Wert festgelegt.
+- Borg dedupliziert immer pro Repository. Die mittlere Größe der Datenblöcke lässt sich auf ca. 2 MiB (Standard), 512 KiB oder 128 KiB einstellen. Feinere Blöcke können bei kleinen Änderungen helfen und erhöhen den Bedarf an RAM und Metadaten. Ein Wechsel kann zunächst zusätzlichen Platz kosten.
+
+![Profil eines monatlichen Archivziels](docs/profil.png)
+
+### Wie viel ist tatsächlich gesichert?
+
+Unter **Standorte → Quellen und Kopien** steht pro benannter Quelle, wie viele zugeordnete Ziele einen erfolgreichen Lauf mit der aktuellen Quellkonfiguration verzeichnen. Bei einem Fehler, einer Änderung der Quelldatei in `sources.d` oder einem überfälligen Termin zählt das Ziel vorerst nicht mit. Jede Borg-ID wird höchstens einmal gezählt. Der Wert belegt weder die Vollständigkeit jeder Datei noch verschiedene physische Medien. Externe Standorte beruhen auf deiner Angabe. Prüfe deshalb regelmäßig echte Wiederherstellungen.
+
+- **Quellen** nimmt bis zu 64 zusätzliche Ausschlüsse pro Ziel an. Jedes Muster gilt in beliebiger Tiefe. `Cache` überspringt gleichnamige Ordner samt Inhalt, `*.tmp` temporäre Dateien und `Downloads/*.iso` passende Dateien direkt im Ordner Downloads. Serverfilter in `EXCLUDE_GLOBS` bleiben zusätzlich aktiv.
+- **Schutz & Tests** verlangt standardmäßig mindestens eine Datei und reagiert ab 50 % weniger Dateien als beim letzten erfolgreichen Lauf desselben Ziels. Optional kannst du auch einen Rückgang der Borg-Originalgröße überwachen. 0 deaktiviert die jeweilige Grenze. Die Grenzen gelten für die Summe aller ausgewählten Quellen eines Ziels. Für getrennte Grenzwerte einzelne Ziele anlegen.
+- Bei einer Grenzverletzung bleibt das neue Archiv zur Prüfung bestehen. Der Lauf zählt als Fehler, ersetzt den letzten Erfolg nicht und löscht keine Archive. Wiederholungen prüfen gegen denselben Erfolg. Prüfe Mounts, Dateizahl und Ausschlüsse. War der Rückgang beabsichtigt, passe die Grenze an, starte eine manuelle Websicherung und prüfe eine Datei vor dem nächsten automatischen Lauf. Setze die Grenze danach wieder passend.
+- Bei vorhandenem lokalem Schlüsselexport prüft der Runner schon vor der ersten Sicherung die darin vermerkte Repository-ID. Anschließend gilt zusätzlich die ID des letzten Erfolgs. Ein unerwartetes Ziel wird blockiert. Neue Repositories mit einer neuen Kennung einrichten. Dieselbe SMB-Freigabe als Quelle und Ziel ist gesperrt. Aliase, verschiedene Servernamen für denselben Speicher und verschachtelte Mounts vor der Einrichtung selbst ausschließen.
+
+## Weboberfläche
+
+Das optionale deutschsprachige Dashboard zeigt laufende Sicherungen, die letzte vollständige Sicherung und bis zu 60 Läufe. Klicke ein Ziel oder einen Lauf an, um Arbeitsschritt, Dauer, Dateizahl, Originalgröße und neu gespeicherte Bytes zu sehen. Die Übersicht aktualisiert sich alle 15 Sekunden. Die Archivgröße bezieht sich auf das erste ausgewertete Ziel. Der Verlauf beginnt mit der neuen Version. Bei einem Update wird ein vorhandener Erfolgszeitstempel übernommen.
+
+![Beispielansicht des Dashboards mit Testdaten](docs/dashboard.png)
+
+Installation auf dem Runner nach `install.sh` mit Standardpfaden und systemd ab Version 247
+
+```bash
+cd /opt/borg-toolkit
+sudo ./install-web.sh
+sudo systemctl status borg-web.service
+sudo cat /etc/borg-toolkit/web.password
+```
+
+Das zufällig erzeugte Passwort nur lokal ablesen. Der Webdienst lauscht ausschließlich auf 127.0.0.1, Port 8787. Für Zugriff vom eigenen Rechner nutze einen SSH-Tunnel und ersetze `admin@backup-server` durch deinen SSH-Zugang.
+
+```bash
+ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
+```
+
+Öffne im Browser `http://127.0.0.1:8787` und melde dich mit Benutzer `borg` und dem Webpasswort an. Den Port nicht ins Netz freigeben. HTTP Basic benötigt den geschützten Tunnel. Zum Passwortwechsel die Datei als root durch ein neues zufälliges ASCII-Passwort mit mindestens 16 Zeichen ersetzen, Rechte 600 beibehalten und `borg-web.service` neu starten.
+
+- Mit **Backup starten** wählst du alle aktiven Ziele oder ein einzelnes Ziel. Ein explizit gewähltes Ziel darf auch pausiert sein. Manuelle Webläufe ignorieren den Zeitplan und bereinigen keine Archive.
+- **Systemcheck** führt auf Wunsch die Zielprüfung, den Restore-Test oder die Integritätsprüfung aus. Umfangreiche Prüfungen blockieren währenddessen weitere Jobs.
+- **Speicher** zeigt Wachstum, Auslastung und Restlaufzeit. **Restore** führt durch die Archiv- und Dateiauswahl.
+- Der Dienst `borg-web` speichert geprüfte Einstellungen in `/var/lib/borg-toolkit-web/settings.json`. Das Toolkit validiert diese Datei erneut und führt keine Werte daraus als Shellcode aus. Ein gestoppter Dienst lässt die gespeicherten Werte wirksam.
+- Für Webaufträge stellt `borg-toolkit-runner.socket` einen lokalen Unix-Socket bereit. Nur die festgelegten Aktionen sind möglich. Aufträge laufen unabhängig vom geöffneten Browser. Pro Server wird ein Webauftrag gleichzeitig angenommen. Der letzte Jobstatus und gegebenenfalls die letzte Dateiliste liegen zugriffsbeschränkt unter `/var/lib/borg-toolkit/web-job.json`. Fehlerdetails mit `sudo journalctl -u 'borg-toolkit-runner@*.service' -n 100` prüfen.
+- Schütze den Browserzugriff wie einen Admin-Zugang. Er ermöglicht das Lesen von Archivnamen und Dateilisten, das Starten von Sicherungen und das Ändern der Bereinigung beim nächsten geplanten Lauf.
+
+## Restore-Assistent
+
+![Beispiel für die Dateiauswahl im Restore-Assistenten](docs/restore.png)
+
+Der Assistent zeigt bis zu 100 aktuelle Archive und die ersten 300 Einträge pro Ordner. Die Suche findet Text im gesamten relativen Pfad, unabhängig von Groß- und Kleinschreibung. Sie zeigt maximal 300 Treffer. Weitere relative Pfade kannst du direkt eintragen. Das Öffnen eines Ordners liest die Archivliste erneut. Ein leeres Pfadfeld bedeutet das ganze Archiv. Der Probelauf führt `borg extract --dry-run` aus. Der echte Restore schreibt ausschließlich in einen neuen, geschützten Ordner unter `/var/lib/borg-toolkit/restores/`. Vorab freien Platz prüfen. ACLs, erweiterte Attribute und Dateiflags werden beim Web-Restore ausgelassen. Für eine vollständige Wiederherstellung einschließlich Metadaten, ältere oder ungewöhnlich benannte Archive verwende `restore.sh`. Testdaten nach dem Vergleich auf dem Server selbst entfernen.
+
+## Zeitpläne aktivieren
+
+Bei der Neuinstallation erst nach erfolgreichem Restore-Test unter **Standorte → Timer aktivieren** einschalten. Das startet `backup.timer`, `healthcheck.timer`, `capacity-forecast.timer` und `borg-supervise.timer`. Das Pausieren stoppt diese vier Timer. Ein laufender Auftrag bleibt aktiv. Separate Prüftimer werden dadurch nicht geändert.
+
+`backup.timer` prüft jede Minute in Serverzeit, welche Ziele fällig sind. Profile unterstützen stündliche Sicherungen zur gewählten Minute, tägliche Sicherungen, einzelne oder mehrere Wochentage, monatliche Sicherungen und manuelle Starts. Für das Wochenende unter **Zeitplan → Wochentage** Samstag und Sonntag markieren. Ohne Profil gilt täglich 02:30 Uhr. Fehlende Monatstage fallen auf den letzten Tag des Monats. Bei verpassten Terminen wird der jüngste offene Termin nachgeholt. Der erste Lauf ist ab der nächsten Fälligkeit nach der Freigabe vorgesehen. Ein erfolgreicher manueller Lauf nach dem Termin erfüllt diesen ebenfalls.
+
+Bei fehlgeschlagenen Sicherungen versucht der Timer standardmäßig bis zu drei weitere Läufe mit fünf Minuten Wartezeit. Explizit gespeicherte Profile behalten ihre bisherigen Werte. Zahl und Wartezeit sind je Profil einstellbar. Nur betroffene, aktive Ziele werden erneut versucht, auch nach einem manuellen Fehler. Wiederholungen überspringen die Bereinigung. Der nächste reguläre Termin startet einen neuen Zyklus. Ein deaktivierter Timer führt keine Wiederholungen aus.
+
+Kollidiert ein Termin mit einem laufenden Backup, bestimmt das jeweilige Standortprofil das Verhalten. Standardmäßig wird ein Nachlauf vorgemerkt. Mehrere während des Laufs verpasste Termine werden zusammengefasst. Alternativ wird der überlappende Termin verworfen. Ein manueller Start während eines laufenden Jobs wird weiterhin abgelehnt. Die Warteschlange betrifft geplante Sicherungen.
+
+Nach einem Prozessabbruch oder Stromausfall erkennt der nächste freie Timerlauf ein unvollständiges Journal. Abgeschlossene Geschwisterziele bleiben erfolgreich. Abgebrochene Ziele werden mit der konfigurierten Wartezeit erneut eingeplant. Borg schreibt standardmäßig alle fünf Minuten einen Checkpoint. Ein neuer Versuch durchläuft die Quellen erneut und dedupliziert bereits gespeicherte Blöcke. Es gibt keine Garantie für bytegenaues Fortsetzen. Das Toolkit startet weder `borg check --repair` noch `borg break-lock` automatisch. Bei Verdacht auf einen beschädigten Datenträger zuerst die Ursache klären und das Repository separat sichern.
+
+Optionale Prüftimer separat aktivieren. Plane für die Integritätsprüfung genügend Zeit ein. Sie liest auch die Daten von Monatszielen.
+
+```bash
+sudo systemctl enable --now weekly-check.timer restore-smoke.timer
+systemctl list-timers --all
+sudo journalctl -u backup.service -n 100 --no-pager
+```
+
+## SMB als Quelle und Ziel
+
+Unter **Standorte → Quelle einrichten** bzw. **Standort anlegen** den Typ SMB und eine Freigabe wie `//nas/Team Daten` auswählen. Eine Kennung pro Verbindung verwenden. Für jede Kennung `sudo /opt/borg-toolkit/bin/smb-credentials.sh KENNUNG` ausführen. Das Passwort wird verdeckt eingelesen. Vorhandene Zugangsdaten bei Bedarf über `sudoedit /etc/borg-toolkit/creds/KENNUNG.cred` aktualisieren. Die Datei muss root gehören und Modus 600 oder 400 haben. Quellen werden standardmäßig nur lesbar eingebunden. Für ein Webziel verwendet das Toolkit ein eigenes Unterverzeichnis auf der Freigabe. Bereits eingebundene Freigaben werden auf Typ und Namen geprüft.
+
+Ein Webprofil kann die Bereinigung mit **Löschschutz** aussetzen. Für neue Ziele lässt sich zusätzlich Borg Append-only bei der Einrichtung aktivieren. Auch das administrative SMB-Purge verweigert bei diesen Schutzregeln das Löschen. Ein Borg-Repository braucht Lesezugriff und funktionierende Dateisperren. Ein rein schreibbarer Upload-Ordner ist ungeeignet. Gegen Administratorzugriff oder kompromittierte Anmeldedaten helfen zusätzliche serverseitige unveränderliche Snapshots, ein eingeschränkter Borg-Host und getrennte Offline-Kopien.
 
 ## Voraussetzungen (Runner)
 
 - Debian/Ubuntu (empfohlen)
-- borgbackup
+- BorgBackup 1.2 bis 1.x, Bash ab 5.1, Python ab 3.9 und systemd (z. B. Debian 12/13 oder Ubuntu 24.04)
 - rclone (nur für S3-Repos)
 - cifs-utils (für SMB-Mounts)
 - nfs-common (für NFS-Mounts)
@@ -47,7 +124,7 @@ Installation über: `sudo ./install.sh` (installiert auch nfs-common). Der Insta
 
 ---
 
-## Schnellstart
+## Alternative Einrichtung über die Kommandozeile
 
 ### 1) System vorbereiten + als root arbeiten (empfohlen)
 Für die Einrichtung ist ein Root-Login am einfachsten:
@@ -57,7 +134,7 @@ sudo -i
 
 Dann System aktualisieren und Git installieren:
 ```bash
-apt update && apt dist-upgrade -y && apt install git -y
+apt update && apt install git -y
 ```
 
 Repository klonen und Installer starten:
@@ -88,11 +165,19 @@ Während `install.sh` kannst du direkt eingeben:
 
 Der Installer schreibt diese Werte in `/etc/borg-toolkit/env` und erstellt `/etc/borg-toolkit/sources.d/daten_nfs.conf`, wenn ein NFS-Export angegeben wurde.
 
-Zusätzlich aktiviert der Installer `source-mounts.service`, damit NFS/SMB-Quellen beim Boot (nach Netzwerkverfügbarkeit) wieder eingehängt werden.
+Der Installer erzeugt bei einer neuen `/etc/borg-toolkit/env` eine zufällige `BORG_PASSPHRASE`. Verwahre sie zusätzlich offline. Die Datei enthält Bash-Zuweisungen. Verwende einfache Anführungszeichen für Werte mit Sonderzeichen und erlaube nur root Lese- und Schreibzugriff. Ändere bei vorhandenen Repositories die bisherige Passphrase nicht.
 
 ### 4) Mindestens eine Quelle hinzufügen (Daten, die gesichert werden)
 
 `SOURCE_PATHS` ist absichtlich standardmäßig leer, damit Backups sofort fehlschlagen, bis eine echte Quelle konfiguriert ist. Wenn du im Installer `DATA_NFS_REMOTE` angegeben hast, wird die NFS-Quellenkonfiguration für `/mnt/daten` automatisch erstellt.
+
+Lokale Quelle, auch für Pfade mit Leerzeichen
+
+```bash
+sudo /opt/borg-toolkit/bin/sourcectl.sh add-local dokumente "/srv/Meine Dokumente"
+```
+
+Sobald Dateien unter `sources.d` vorhanden sind, werden nur diese verwendet. `SOURCE_PATHS` ist ein Fallback für lokale Pfade ohne Leerzeichen. Gib Netzwerkfreigaben explizit als SMB- oder NFS-Quelle an, damit ein fehlender Mount erkannt wird.
 
 Optional (SMB-Quelle):
 ```bash
@@ -117,6 +202,12 @@ Hinweis zu Unterordnern bei NFS:
 - Das Toolkit sichert dann rekursiv den konfigurierten `MOUNTPOINT` (hier also nur den gewünschten Unterordner).
 
 ### 5) Mindestens ein Repo-Ziel hinzufügen
+Lokale Festplatte, getrennt von der Quelle. Bei Wechselmedien vor jedem Lauf sicherstellen, dass das richtige Medium eingebunden ist.
+
+```bash
+sudo /opt/borg-toolkit/bin/repoctl.sh add-local disk /srv/backup/borg
+```
+
 SSH (z. B. Hetzner Storage Box):
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh --write-only hetzner "ssh://u12345@u12345.your-storagebox.de:23/./home/borg/repo"
@@ -137,7 +228,7 @@ SMB-Repo:
 sudo /opt/borg-toolkit/bin/repoctl.sh add-smb repo_smb //10.0.0.20/backups /mnt/repo/repo_smb borg-repo
 ```
 
-S3-Repo (via rclone-Remote):
+S3 über rclone ist experimentell. Borg benötigt verlässliches Dateisystem- und Sperrverhalten. Verwende ein solches Ziel nicht als einzige Kopie. Warte vor dem Aushängen auf vollständige Synchronisation.
 ```bash
 sudo /opt/borg-toolkit/bin/repoctl.sh add-s3 repo_s3 "s3remote:bucket/borg-repo" /mnt/repo/repo_s3
 sudo systemctl enable --now rclone-mount@repo_s3.service
@@ -217,7 +308,7 @@ sudo /opt/borg-toolkit/bin/repoinit.sh
 ```
 
 Hinweis für NFS/SMB:
-- `repoinit.sh` mountet das Repo und führt dann `mkdir -p <mountpoint>/<subdir>` aus.
+- `repoinit.sh` prüft den Mount und nutzt `borg init --make-parent-dirs`.
 - Das Unterverzeichnis wird also beim Initialisieren automatisch angelegt (sofern das Mount erfolgreich und beschreibbar ist).
 
 ### Typisches Setup: zwei Endpunkte (SSH + NFS) mit dedizierten Unterordnern
@@ -225,7 +316,7 @@ Wenn du genau zwei Ziele möchtest (einen SSH-Endpunkt und einen NFS-Endpunkt), 
 
 ```bash
 # 1) SSH-Endpunkt (z. B. Hetzner Storage Box / Remote-Borg-Host)
-sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh repo_ssh "ssh://backup@ssh-endpoint.example:22/./srv/borg/repo_ssh"
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh repo_ssh "ssh://backup@ssh-endpoint.example:22/srv/borg/repo_ssh"
 
 # 2) NFS-Endpunkt (NAS-Export lokal gemountet, Borg-Repo im Unterordner "borg-repo-nfs")
 sudo /opt/borg-toolkit/bin/repoctl.sh add-nfs repo_nfs 10.0.0.30:/export/backups /mnt/repo/repo_nfs borg-repo-nfs
@@ -237,7 +328,7 @@ sudo /opt/borg-toolkit/bin/repoinit.sh repo_nfs
 
 Hinweise:
 - Für NFS erwartet `repoctl.sh add-nfs` `<host:/export/path> <mountpoint> <subdir>`, damit jeder Endpunkt seinen eigenen Unterordner haben kann.
-- Für SSH definiert der Pfad in `REPO_URL` den Repo-Pfad auf der Remote-Seite (z. B. `/./srv/borg/repo_ssh`).
+- Für SSH definiert der Pfad in `REPO_URL` den Repo-Pfad auf der Remote-Seite (z. B. `/srv/borg/repo_ssh`).
 - Für SSH-Repos mit `SSH_KEY_PATH` setzt das Toolkit intern `BORG_RSH` (IdentityFile + IdentitiesOnly), damit wirklich der hinterlegte Schlüssel genutzt wird.
 - Stelle sicher, dass der entfernte SSH-Endpunkt für Borg vorbereitet ist (siehe `bin/setup-repo-host.sh` / `bin/bootstrap-remote-repo.sh`).
 
@@ -246,15 +337,18 @@ Wenn du deine NAS-Daten einmal mounten möchtest (z. B. via NFS) und ein einzeln
 - `SOURCE_PATHS="/mnt/src/nfs1"`
 
 ### 7) Backup jetzt ausführen
+
 ```bash
-sudo /opt/borg-toolkit/backup.sh
+sudo /opt/borg-toolkit/bin/doctor.sh
+sudo /opt/borg-toolkit/backup.sh --no-prune
+sudo /opt/borg-toolkit/restore-smoke.sh
 ```
 
 Wenn du den Befehl interaktiv startest, fragt das Toolkit:
 - ob **alle Repos** gesichert werden sollen
 - oder ob du aus einer Liste einzelner Repos auswählen willst (z. B. `1,3`)
 
-Nicht-interaktive Läufe (z. B. systemd-Timer) sichern weiterhin automatisch alle konfigurierten Repos.
+Ein Aufruf ohne Parameter und ohne Terminal sichert alle aktiven Ziele. `--scheduled` wählt nur fällige Ziele und `--repo NAME` genau ein Ziel. Nur ein erfolgreicher Lauf über alle Ziele inklusive Hooks aktualisiert `last_success`. Ein Fehler bei einem Ziel verhindert die übrigen Jobs nicht. Ein bereits laufender Job blockiert einen zweiten Start (Exit 75). Prüfe eine Wiederherstellung mit `restore.sh` und [aktiviere dann die Timer](#zeitpläne-aktivieren).
 
 ### 8) Updates einspielen
 ```bash
@@ -268,12 +362,7 @@ cd /opt/borg-toolkit
 sudo ./update.sh main
 ```
 
-`update.sh` führt ein `git pull --rebase` aus, installiert die systemd-Units neu, lädt systemd neu und startet die relevanten Timer neu.
-
-Wenn `git pull --rebase` fehlschlägt, fragt der Updater interaktiv:
-`Update erneut versuchen? [y/N]:`
-
----
+`update.sh` setzt einen Git-Checkout mit Upstream voraus. Das Skript führt `git pull --ff-only` aus, aktualisiert die Units und erneuert ein aktiviertes Dashboard. Individuelle Anpassungen in systemd-Drop-ins ablegen. Bei Installationen aus einem Archiv stattdessen den neuen Code separat entpacken und nach dem Austausch `./bin/install-units.sh` aufrufen.
 
 ## Sicherheit / Verschlüsselung
 
@@ -319,15 +408,15 @@ sudo /opt/borg-toolkit/bin/configctl.sh export-usb /media/usb
 
 ## Deine Retention-Policy
 
-Konfiguriert in `/etc/borg-toolkit/env` (Standardwerte entsprechen jetzt deinem gewünschten Lifecycle):
+Im Webprofil unter **Aufbewahrung** lassen sich die letzten N Archive mit täglichen, wöchentlichen, monatlichen und jährlichen Regeln kombinieren. Die Zahlen werden nach Borg-Regeln ausgewertet. Jede Regel kann zusätzliche Archive schützen. Sind alle fünf Werte 0, bleiben alle Archive erhalten. **Löschvorschau laden** prüft die noch ungespeicherten Werte über `borg prune --dry-run` und zeigt maximal 100 der betroffenen Archivnamen. Sie berücksichtigt den jetzigen Stand, ein neues Archiv kann das Ergebnis ändern.
 
-- **Alles 4 Wochen aufbewahren** (`28d`)
-- **1 pro Tag bis Woche 20 aufbewahren** (`140` Tage insgesamt)
-- **1 pro Woche bis Woche 52 aufbewahren**
-- **1 pro Monat bis Woche 104 aufbewahren** (`24` Monate)
-- Danach: nichts Älteres wird behalten
+![Beispiel für die Löschvorschau mit Testdaten](docs/aufbewahrung.png)
 
-Das entspricht in Borg prune:
+Positive Regeln können beim nächsten regulären Lauf ältere Archive dauerhaft löschen. Vor der Bereinigung wird erneut geprüft, ob das Profil und die Repository-ID unverändert sind. Bei Änderungen bricht die Bereinigung ab. Nur-Anhängen-Ziele, Löschschutz, automatische Wiederholungen und manuelle Web-Backups überspringen Bereinigungen. Bei der Kommandozeile dazu explizit `--no-prune` verwenden.
+
+Für Ziele ohne Webprofil verwendet die Beispielkonfiguration die folgenden Borg-Regeln. Borg berücksichtigt Kalenderintervalle und vorhandene Archive. Die Zahlen sind keine garantierten Zeitgrenzen. Pruning beschränkt sich auf Archivnamen nach dem Muster `full-<kurzer Hostname>-JJJJ-MM-TTThh:mm:ss`. Verwende eindeutige Hostnamen. Prüfe nach einem Wechsel des Hostnamens die alten Archive separat.
+
+Die Beispielwerte entsprechen diesen Optionen von `borg prune`.
 - `--keep-within=28d`
 - `--keep-daily=140`
 - `--keep-weekly=52`
@@ -335,43 +424,29 @@ Das entspricht in Borg prune:
 
 ---
 
-## Komprimierung für langsame Standorte / teuren Cloud-Speicher
+## Kompression und Parallelität
 
-Standard ist aktuell:
-- `COMPRESSION="zstd,19"`
+Neue Installationen verwenden `COMPRESSION="zstd,3"`. Eine bestehende `env` bleibt erhalten. Bei hoher CPU-Last lohnt sich ein Vergleich von `zstd,3` und `lz4`. Stufen wie `zstd,19` können deutlich mehr Rechenzeit kosten. Änderungen betreffen nur neue Datenblöcke. Unveränderte Blöcke werden dedupliziert. Vergleiche deshalb Läufe mit ähnlichen Mengen neuer Daten.
 
-Wenn Bandbreite knapp ist und Cloud-Speicher teuer ist, setze in
-`/etc/borg-toolkit/env`:
+Unter **Einstellungen** wählst du den Startmodus und siehst vor dem Speichern, welche Ziele sofort starten und welche warten. Bei manueller Teilauswahl gilt der Modus nur für die gewählten Ziele.
 
-```bash
-COMPRESSION="zstd,19"
-```
+![Parallele Ziele und Startvorschau mit Beispieldaten](docs/parallel.png)
 
-Noch stärker (aber deutlich CPU-intensiver) wäre z. B.:
+| Startmodus | Wert für `REPO_PARALLEL_JOBS` in `env` | Verhalten |
+|---|---|---|
+| Nacheinander | `1` | Ein Ziel nach dem anderen, Standard ohne eigene Einstellung |
+| Begrenzt | z. B. `2` | Bis zu zwei gleichzeitig. Startabstand und Lastgrenze gelten zusätzlich. |
+| Alle gleichzeitig | `all` | Ein Borg-Prozess pro gewähltem Repository, auch bei künftig hinzugefügten Zielen |
 
-```bash
-COMPRESSION="zstd,22"
-```
+**Einmalig testen** mit `sudo ./backup.sh --jobs all --no-prune` oder `sudo ./backup.sh --jobs 2 --no-prune`. Die Reihenfolge der Einstellungen ist Kommandozeile, gespeicherte Webauswahl, dann Serverwert aus `env`. Ein einmaliger Parameter ändert keine gespeicherte Einstellung. Die Weboption „Alle gleichzeitig“ hat keine feste Obergrenze von acht Zielen.
 
-Praxis-Tipp: Wenn genügend CPU verfügbar ist, bleibe bei `zstd,19` für maximale Kompression im Alltag.
-Für noch stärkere Kompression kannst du `zstd,22` testen (deutlich mehr CPU-Zeit).
+Der **Startabstand** (`REPO_STAGGER_MIN`) verzögert weitere parallele Starts. Die **Lastgrenze** (`REPO_LOAD_PERCENT`) vergleicht die Ein-Minuten-Last unter Linux mit der Anzahl verfügbarer CPUs. Auf acht CPUs bedeutet 90 % eine Grenze von 7,2. Der Test wird alle fünf Sekunden wiederholt. Wartende Ein-/Ausgabe zählt zur Last. Das ist keine harte CPU-Drosselung. Laufende Prozesse rechnen weiter. Ist kein anderer Job mehr aktiv, darf ein Ziel sofort starten, damit externe Last die Sicherung nicht dauerhaft blockiert. Beide Werte sind anfangs 0 und damit ausgeschaltet.
 
-### Multicore / CPU-Auslastung
+Jeder parallele Prozess sichert die für sein Ziel ausgewählten Quellen. Ein einzelnes Archiv wird dabei nicht auf mehrere Prozesse aufgeteilt. Die Vorbereitung läuft einmal vor dem Start der Jobs, die Nachbereitung nach dem letzten Job. Je nach Mount und Verbindungsaufbau beginnen die Datenübertragungen zeitversetzt. Die Laufdetails zeigen, wie viele Zieljobs zugleich aktiv waren, einschließlich Einbinden und Bereinigen.
 
-Aktueller Stand im Toolkit: In `backup.sh` wird Borg mit `--compression "${COMPRESSION:-zstd,19}"`
-aufgerufen. Es gibt derzeit **keine eigene Toolkit-Option**, um eine feste Anzahl Kerne zu erzwingen.
+Prüfe mit `sudo ./bin/doctor.sh` vorab, ob mehrere Einträge dieselbe Borg-ID verwenden. Direkt identische URLs und aufgelöste lokale Pfade werden innerhalb eines Laufs nur einmal zugelassen. Bei Aliasnamen oder Kopien mit gleicher Borg-ID ist die vorherige Prüfung besonders wichtig. Die Sperre des Runners wirkt nur auf dieser VM.
 
-Das heißt in der Praxis:
-- Ein einzelner Borg-Create-Lauf wird nicht intern auf feste Kernanzahl gesteuert.
-- Mehrere Repositories können optional parallel abgearbeitet werden, wenn `REPO_PARALLEL_JOBS` in `/etc/borg-toolkit/env` > `1` gesetzt ist.
-- Wie viele Kerne effektiv genutzt werden, hängt vom verwendeten Borg-/zstd-Stack und vom Datenprofil ab.
-- Bei hoher Komprimierung steigt die CPU-Last deutlich; nicht jede Umgebung skaliert dabei auf alle vCPUs.
-
-Wenn du möchtest, kann ich als nächsten Schritt eine optionale CPU-Steuerung ergänzen (z. B. über
-`taskset`/`nice`/`ionice` oder systemd-Resource-Limits), damit du die Last pro Standort gezielt begrenzen
-oder besser ausreizen kannst.
-
----
+Jeder Prozess liest die Quellen, nutzt Speicher und teilt sich Netzwerk und Datenträger mit den anderen. Bei gemeinsamem NAS, knapper Bandbreite oder vielen Zielen zunächst mit zwei Jobs vergleichen. Alle Jobs müssen erfolgreich sein, damit die vollständige Sicherung als erfolgreich zählt.
 
 ## Telegram-Benachrichtigungen (mehrere Empfänger)
 
@@ -395,7 +470,7 @@ Level-Filter für ntfy (`NTFY_MIN_LEVEL`):
 
 Hinweis: Das Toolkit leitet die Telegram/ntfy-Nachrichten über die bestehenden Emoji-Präfixe auf diese Level ab.
 
-Der Installer sendet eine Testnachricht, wenn beide Werte vorhanden sind.
+Der Installer sendet eine Testnachricht, wenn ein Kanal konfiguriert ist und dessen Filter die Nachricht zulässt.
 
 Das Toolkit sendet:
 - ❌ bei Fehlern (immer)
@@ -407,7 +482,7 @@ Das Toolkit sendet:
 
 ## Healthcheck: „Backup zu alt“
 
-Läuft stündlich über einen systemd-Timer. Wenn das letzte erfolgreiche Backup älter als `HEALTH_MAX_AGE_HOURS` ist (Standard 26), wird eine Telegram-Warnung gesendet.
+Der stündliche Healthcheck prüft bei Standortprofilen die aktiven Ziele einzeln. Er meldet fehlende Freigaben, ausgeschöpfte Wiederholungen und überfällige Termine. Bei täglichen Zielen gilt `HEALTH_MAX_AGE_HOURS` (Standard 26 Stunden). Bei wöchentlichen und monatlichen Zielen zählen die Stunden über 24 als Toleranz ab dem Termin. Ohne Profile gilt das Alter der letzten vollständigen Sicherung.
 
 Optional kann pro Repo auch das neueste Archiv geprüft und in die Warnung aufgenommen werden.
 
@@ -461,6 +536,10 @@ sudo /opt/borg-toolkit/bin/repoctl.sh profile rsyncnet
 
 ## Kapazitätsprognose
 
+![Speicherübersicht mit Testdaten](docs/speicher.png)
+
+Das Dashboard speichert bis zu 180 Messtage. Es erfasst eindeutige komprimierte Borg-Daten nach der Archivierung sowie bei **Speicher messen**. Die manuelle Kapazität in GB (dezimal) hat Vorrang vor den Serverwerten. Bei Eingabe von 0 versucht das Toolkit die Serverquote oder für lokale, SMB- und NFS-Ziele die Dateisystemgröße. Bei SSH ohne Quote bleibt die Kapazität unbekannt. Die Restlaufzeit ist eine Schätzung auf Basis des Wachstums. Eine hinterlegte Quote begrenzt keine Schreibzugriffe.
+
 `capacity-forecast.timer` berechnet wöchentlich den Wachstumstrend pro Repo und meldet ihn.
 Optional:
 - `FORECAST_CAPACITY_BYTES` für Abschätzung „Tage bis Limit" (globaler Fallback)
@@ -482,19 +561,16 @@ Zum Entfernen von Repos mit Auswahlmenü:
 sudo /opt/borg-toolkit/bin/repoctl.sh remove
 ```
 
-Der Assistent kann nach Bestätigung optional Repository-Daten/Ordner löschen:
-- SSH: optionales entferntes `rm -rf` des konfigurierten Repo-Pfads
-- NFS/SMB: optionale Löschung des Repo-Unterordners und Bereinigung des lokalen Mountpoints
-- S3: optionale Löschung des lokalen rclone-Mountpoints
+Der Assistent löscht ausschließlich die Konfiguration. Daten und Schlüssel bleiben bestehen. Der gesonderte Befehl `purge` ist auf geprüfte SMB-Unterverzeichnisse beschränkt.
 
-## Konfigurations-Export/Import (für VM-Neuaufbau)
+## Notfallarchiv
 
-Aktuelle Toolkit-Konfiguration als **vollständiges Recovery-Backup** exportieren (inkl. Passphrase, SSH-Keys und Repo-Keys):
+Aktuelle Toolkit-Konfiguration als **vollständiges Recovery-Backup** exportieren (inkl. Passphrase, SSH-Keys, Webprofilen und Repo-Keys):
 ```bash
 sudo /opt/borg-toolkit/bin/configctl.sh export /root/borg-config.tar.gz
 ```
 
-Import auf einer frischen VM:
+Nur eigene, vertrauenswürdige Archive auf einer frischen VM importieren. Konfigurationen und Hooks enthalten als root ausführbaren Code. Vorhandene gleichnamige Dateien werden überschrieben. Symlinks werden nicht unterstützt.
 ```bash
 sudo /opt/borg-toolkit/bin/configctl.sh import /root/borg-config.tar.gz
 ```
@@ -509,7 +585,7 @@ Vom Runner aus:
 ```bash
 sudo /opt/borg-toolkit/bin/bootstrap-remote-repo.sh \
   --host 1.2.3.4 --port 22 --ssh-user root \
-  --backup-user backup --repo-path /srv/borg/repo
+  --backup-user borgstore --repo-path /srv/borg/repo
 ```
 
 Danach das Repo als SSH-Ziel hinzufügen und `repoinit.sh` ausführen.
@@ -523,7 +599,26 @@ Ja: Damit kannst du dir einen eigenen Borg-Repo-Server auf einem frischen Ubuntu
 - Dieses Repo ist absichtlich öffentlich.
 - Niemals `/etc/borg-toolkit/env` oder andere Credential-Dateien committen.
 - Verwende starke Passphrasen und schütze SSH-Keys.
-- Erwäge den Append-only-Modus des Repos (siehe `APPEND_ONLY=1` in env) für bessere Ransomware-Resistenz.
+- `WRITE_ONLY=1` je Repo oder `APPEND_ONLY=1` global überspringt Prune und Compact. Neue Repos werden damit per `borg init --append-only` angelegt. Bestehende Repos bleiben unverändert. Erzwinge den Schutz zusätzlich auf dem Zielserver, z. B. über einen eingeschränkten SSH-Schlüssel mit `borg serve --append-only`. Der Modus allein verhindert keine logischen Archivlöschungen. Halte weitere Offline-Kopien vor.
+- Beim ersten SSH-Zugriff wird ein neuer Hostschlüssel automatisch akzeptiert. Hinterlege den geprüften Fingerabdruck möglichst vorab in der SSH-Konfiguration des Runners.
+- Die Kapazitätsprognose nutzt die komprimierte Größe eindeutiger Chunks. Tatsächlicher Platzbedarf und Quoten können durch Metadaten und noch nicht freigegebene Segmente abweichen.
+
+## Entwicklung und Tests
+
+```bash
+python3 -m unittest discover -s tests
+for file in web/*.js; do node --check "$file"; done
+shellcheck -S warning *.sh bin/*.sh lib/*.sh tests/*.sh
+unshare -Ur bash tests/integration.sh
+unshare -Ur bash tests/parallel.sh
+unshare -Ur bash tests/sites.sh
+unshare -Ur bash tests/reliability.sh
+unshare -Ur bash tests/safeguards.sh
+```
+
+Optional mit installiertem Python-Playwright und Chromium den Browserdurchlauf über `CHROMIUM=/usr/bin/chromium python3 tests/browser.py` starten. Er verwendet ein temporäres Dashboard und simuliert das Vorschauergebnis. Der Standorttest prüft separat die echte Web-API mit Borg.
+
+Der Test `safeguards.sh` prüft Filter, geschrumpfte und leere Sicherungen, fremde Repository-IDs, Archivwahl beim Restore-Test sowie die anschließende Bereinigung mit einem fremden Archiv. Der Zuverlässigkeitstest simuliert CIFS-Mount-Antworten und verwendet echte Borg-Repositories. Er ersetzt keinen Abnahmetest gegen das eigene NAS. Der Integrationstest verwendet temporäre verschlüsselte Repositories und Wegwerfdaten. Wenn Benutzer-Namensräume deaktiviert sind, kann er auf einer separaten Testmaschine als root laufen. Die Tests enthalten absichtliche Fehlerfälle, darunter ein fehlendes Ziel und einen fehlenden Restore-Pfad. Entscheidend sind der abschließende Exit-Code und die Meldung `Borg integration OK`.
 
 ---
 

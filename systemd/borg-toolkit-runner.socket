@@ -1,0 +1,13 @@
+[Unit]
+Description=Borg Toolkit local job socket
+
+[Socket]
+ListenStream=/run/borg-toolkit-runner.sock
+Accept=yes
+SocketGroup=borg-web
+SocketMode=0660
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

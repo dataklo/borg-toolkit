@@ -1,0 +1,10 @@
+[Unit]
+Description=Borg Toolkit endpoint, restore and update checks
+After=network-online.target
+Wants=network-online.target borg-safetest.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/borg-toolkit/bin/supervise.sh survey
+Nice=10
+IOSchedulingClass=idle

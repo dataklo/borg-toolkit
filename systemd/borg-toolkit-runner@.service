@@ -1,0 +1,10 @@
+[Unit]
+Description=Borg Toolkit local job
+
+[Service]
+Type=exec
+UMask=0077
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/python3 -B /opt/borg-toolkit/web/runner.py

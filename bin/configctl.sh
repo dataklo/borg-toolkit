@@ -24,9 +24,8 @@ USAGE
 
 export_config(){
   local out="$1"
-  local tmpdir
   tmpdir="$(mktemp -d)"
-  trap "rm -rf '$tmpdir'" EXIT
+  trap 'rm -rf -- "$tmpdir"' EXIT
 
   mkdir -p "$tmpdir/config" "$tmpdir/state"
 
@@ -46,6 +45,7 @@ export_config(){
     cp -a "${STATE_DIR}/keys/." "$tmpdir/state/keys/"
   fi
 
+  python3 "$TOOLKIT_DIR/web/state.py" export "$tmpdir/config/web-settings.json"
   cat > "$tmpdir/README-IMPORT.txt" <<TXT
 This archive contains a full borg-toolkit recovery export with secrets.
 Included:
@@ -56,21 +56,36 @@ Included:
 Handle this file as highly sensitive material.
 TXT
 
-  tar -C "$tmpdir" -czf "$out" config state README-IMPORT.txt
-  chmod 600 "$out" || true
+  [[ ! -e "$out" && ! -L "$out" ]] || die "Output already exists"
+  if [[ -n "$(find "$tmpdir" ! -type d ! -type f -print -quit)" ]]; then
+    die "Unsupported link or special file in config"
+  fi
+  tar --hard-dereference -C "$tmpdir" -czf "$out" config state README-IMPORT.txt
+  chmod 600 "$out"
   echo "Exported full recovery config to: $out"
 }
 
 import_config(){
   local input_file="$1"
-  local tmpdir
   tmpdir="$(mktemp -d)"
-  trap "rm -rf '$tmpdir'" EXIT
+  trap 'rm -rf -- "$tmpdir"' EXIT
 
-  tar -C "$tmpdir" -xzf "$input_file"
+  # The archive still has to be trusted: env, configs and hooks execute as root.
+  python3 - "$input_file" <<'PY_VALIDATE'
+import pathlib, sys, tarfile
+with tarfile.open(sys.argv[1], "r:gz") as archive:
+    for entry in archive:
+        path = pathlib.PurePosixPath(entry.name)
+        if path.is_absolute() or ".." in path.parts or not (entry.isfile() or entry.isdir()):
+            sys.exit("Unsafe archive entry")
+PY_VALIDATE
+  tar --no-same-owner --no-same-permissions -C "$tmpdir" -xzf "$input_file"
   [[ -d "$tmpdir/config" ]] || die "Invalid archive layout (missing config/)"
 
-  install -d -m 0755 "${CONFIG_DIR}"
+  if [[ -f "$tmpdir/config/web-settings.json" ]]; then
+    python3 "$TOOLKIT_DIR/web/state.py" validate "$tmpdir/config/web-settings.json"
+  fi
+  install -d -m 0700 "${CONFIG_DIR}"
   install -d -m 0700 "${CONFIG_DIR}/creds"
   install -d -m 0700 "${CONFIG_DIR}/ssh-keys"
   install -d -m 0755 "${CONFIG_DIR}/repos.d" "${CONFIG_DIR}/sources.d" "${CONFIG_DIR}/hooks/pre.d" "${CONFIG_DIR}/hooks/post.d"
@@ -99,6 +114,9 @@ import_config(){
     find "${CONFIG_DIR}/ssh-keys" -type f ! -name '*.pub' -exec chmod 600 {} + 2>/dev/null || true
   fi
 
+  if [[ -f "$tmpdir/config/web-settings.json" ]]; then
+    python3 "$TOOLKIT_DIR/web/state.py" restore "$tmpdir/config/web-settings.json"
+  fi
   echo "Imported full recovery config from: $input_file"
   echo "Included env, ssh-keys and repo keys are now restored."
 }
@@ -118,6 +136,8 @@ case "$CMD" in
     FILE_NAME="${2:-borg-toolkit-config-$(date +%Y%m%d-%H%M%S).tar.gz}"
     [[ -n "$USB_MOUNTPOINT" ]] || { usage; exit 1; }
     [[ -d "$USB_MOUNTPOINT" ]] || die "USB mountpoint not found: $USB_MOUNTPOINT"
+    mountpoint -q "$USB_MOUNTPOINT" || die "USB not mounted"
+    [[ "$FILE_NAME" != */* ]] || die "Filename must not contain a path"
     OUT_PATH="${USB_MOUNTPOINT%/}/${FILE_NAME}"
     export_config "$OUT_PATH"
     echo "Config wurde auf USB kopiert: $OUT_PATH"

@@ -1,0 +1,262 @@
+"use strict";
+
+const jobNames={preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
+  dryrun:"Probewiederherstellung",doctor:"Systemcheck",verify:"Datenintegrität",smoke:"Restore-Test",
+  monitor:"Endpunkte prüfen",updates:"Versionsprüfung",safetest:"Restore-Stichprobe",
+  enable:"Timer aktivieren",disable:"Timer pausieren",capacity:"Speichermessung"};
+let activeRequest=false;
+
+function showJob(job) {
+  const box=$("jobStatus");
+  box.hidden=!job?.action;
+  if (box.hidden) return;
+  const failed=["error","interrupted"].includes(job.status);
+  box.className=failed?"failed":job.status;
+  const note=failed?"Details im Serverjournal für borg-toolkit-runner@*.service prüfen.":
+    job.destination?"Ziel auf dem Server · "+esc(job.destination):date(job.end||job.start);
+  box.innerHTML=`<b>${jobNames[job.action]}${job.name?" · "+esc(job.name):""} · ${labels[job.status]}</b> ${note}`;
+}
+async function runJob(payload, complete) {
+  if (activeRequest) return siteError("Ein Auftrag läuft bereits. Bitte das Ergebnis abwarten.");
+  activeRequest=true;
+  const modal=$("editor"), preview=payload.action==="preview";
+  try {
+    const response=await fetch("/api/action",{method:"POST",
+      headers:{"Content-Type":"application/json","X-Borg-Toolkit":"1"},body:JSON.stringify(payload)});
+    const job=await response.json();
+    if (!response.ok) return siteError(job.error||"Auftrag konnte nicht gestartet werden.");
+    if (!preview && modal.open) modal.close();
+    warn("");
+    showJob(job);
+    data.job=job;
+    while(true) {
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      const response=await fetch("/api/job");
+      if (!response.ok) throw Error();
+      const status=await response.json();
+      if (status.id!==job.id) return warn("Ein anderer Auftrag hat die Anzeige übernommen. Bitte Status aktualisieren.");
+      data.job=status;
+      showJob(status);
+      if (status.status==="running") continue;
+      if (status.status==="ok" && complete) complete(status);
+      if (preview && status.status!=="ok") siteError("Vorschau fehlgeschlagen. Prüfe Ziel und Serverjournal.");
+      if (!preview && page!=="settings") await refresh();
+      break;
+    }
+  } catch {
+    siteError("Auftragsstatus unbekannt. Bitte aktualisieren, bevor du den Auftrag erneut startest.");
+  } finally { activeRequest=false; }
+}
+function readyNames() {
+  return siteNames().filter(n=>data.targets?.[n]?.ready);
+}
+function startBackup() {
+  const names=readyNames();
+  if (!names.length) { location.hash="sites"; return toast("Bitte erst ein Ziel freigeben."); }
+  openEditor("Backup starten",`<div class="edit-section">
+    <label>Auswahl<select id="backupSelection"><option value="">Alle aktiven Ziele</option>${names.map(n=>`<option value="${esc(n)}">${esc(n)}${siteProfile(n).enabled?"":" (pausiert)"}</option>`).join("")}</select></label>
+    <p>Der manuelle Lauf sichert unabhängig vom Zeitplan und behält alle Archive. Die Einzelauswahl erlaubt auch einen einmaligen Lauf für ein pausiertes Ziel.</p>
+    <small>${jobsLabel(settings.jobs)} · ${settings.stagger||0} Min. Startabstand · ${settings.load?settings.load+" % Lastgrenze":"ohne Lastgrenze"}</small>
+    <button class="primary" id="startJob">Jetzt sichern</button></div>`);
+  $("startJob").onclick=()=>runJob({action:"backup",name:$("backupSelection").value});
+}
+function confirmJob(action,name="") {
+  const descriptions={
+    updates:"Vergleicht die installierte Revision mit dem Hauptzweig auf GitHub. Eine Installation erfolgt nur manuell.",
+    monitor:"Prüft den Zugriff auf konfigurierte Quellen und überwachte Borg-Ziele.",
+    safetest:`Das letzte erfolgreiche Archiv von ${esc(name)} wird geprüft. Fehlt ein protokollierter Erfolg, wird das neueste Archiv verwendet. Eine Datei wird vorübergehend auf dem Server wiederhergestellt und per SHA-256 verglichen. ${siteProfile(name).restoreTest==="full"?"Zusätzlich wird das gesamte Archiv gelesen.":""}`,
+    enable:"Aktiviert die Überwachung, den Backup-Timer, die stündliche Zustandsprüfung und die wöchentliche Speichermessung. Fällige Sicherungen können sofort starten. Die Aufbewahrungsregeln gelten.",
+    disable:"Pausiert Überwachung, automatische Sicherungen, Wiederholungen, Zustandsprüfung und Speichermessung. Bereits laufende Aufträge und separate Prüftimer bleiben erhalten.",
+    verify:"Prüft die Daten in den Repositories. Das kann Stunden dauern und weitere Aufträge blockieren.",
+    smoke:"Prüft die Dateiliste oder den auf dem Server ausgewählten Testpfad.",
+    capacity:"Liest die Borg-Metadaten aller eingerichteten Ziele. Auch entfernte Speicher werden kontaktiert.",
+    doctor:"Bindet konfigurierte Freigaben ein und prüft die Erreichbarkeit der Quellen und Ziele."
+  };
+  openEditor(jobNames[action],`<div class="edit-section"><p>${descriptions[action]}</p>
+    <button class="primary" id="startJob">${jobNames[action]} bestätigen</button></div>`);
+  $("startJob").onclick=()=>runJob({action,name});
+}
+function chart(samples) {
+  if (samples.length<2) return '<div class="graph empty">Verlauf ab dem zweiten Messtag</div>';
+  const series=samples.map(p=>p[1]), low=Math.min(...series), high=Math.max(...series);
+  const x0=samples[0][0], span=samples.at(-1)[0]-x0;
+  const points=samples.map(([time,y])=>[300*(time-x0)/span,low===high?34:60-52*(y-low)/(high-low)]);
+  const line=points.map(([x,y])=>x.toFixed(2)+","+y.toFixed(2)).join(" ");
+  return `<svg class="graph" role="img" aria-label="Borg-Datenmenge von ${bytes(series[0])} bis ${bytes(series.at(-1))}" viewBox="0 0 300 68" preserveAspectRatio="none">
+    <polygon fill="#eaf1ff" points="0,68 ${line} 300,68"/><polyline fill="none" stroke="#2459e5" stroke-width="2.3" points="${line}"/>
+    ${points.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="2" fill="#2459e5"><title>${date(samples[i][0])} · ${bytes(series[i])}</title></circle>`).join("")}</svg>`;
+}
+function storagePage() {
+  const names=readyNames();
+  const sources={manual:"Manuelle Quote",server:"Serverquote",filesystem:"Dateisystem",unknown:"Kapazität unbekannt"};
+  $("content").innerHTML=`<div class="site-toolbar"><div><b>Speicher pro Standort</b><small>Bis zu 180 Messtage · Wachstum der eindeutigen komprimierten Borg-Daten</small></div>
+    <button class="primary" id="measure">${icon("refresh")} Speicher messen</button></div>
+    <div class="site-grid">${names.map(n=>{
+      const s=data.storage?.[n];
+      const percent=s?.total?Math.round(100*(1-s.free/s.total)):null;
+      return `<article class="card capacity"><h2>${esc(n)}</h2>
+      ${s?`<small>${sources[s.source]} · ${date(s.samples.at(-1)[0])}</small>
+        <div class="between"><strong>${s.total?bytes(s.free)+" frei":"Limit fehlt"}</strong><b>${percent==null?"":percent+" %"}</b></div>
+        ${s.total?`<progress class="${percent>=90?"critical":""}" value="${Math.max(0,percent)}" max="100"></progress>`:""}
+        <small>${s.total?"Gesamt · "+bytes(s.total):"Hinterlege eine Quote unter Kapazität."}</small>
+        ${chart(s.samples)}
+        <dl class="plan"><div><dt>Borg-Daten</dt><dd>${bytes(s.used)}</dd></div>
+          <div><dt>Wachstum / Tag</dt><dd>${s.growth==null?"–":(s.growth<0?"−":"")+bytes(Math.abs(s.growth))}</dd></div>
+          <div><dt>Restlaufzeit</dt><dd>${s.days==null?"–":"ca. "+s.days+" Tage"}</dd></div></dl>`:
+        "<p>Erste Messung ausstehend.</p>"}
+        <button class="link" data-capacity="${esc(n)}">${icon("settings")} Kapazität einstellen</button></article>`;
+    }).join("")||'<p>Bitte zuerst unter Standorte ein Ziel freigeben.</p>'}</div>
+    <p class="site-note">Bei einer Quote ist der freie Platz geschätzt. Borg zählt eindeutige komprimierte Blöcke. Metadaten, noch belegte Segmente oder andere Nutzer können den verfügbaren Platz verkleinern. Die Restlaufzeit basiert auf dem jüngsten Wachstum, in der Regel über höchstens 30 Tage.</p>`;
+  $("measure").onclick=()=>confirmJob("capacity");
+  document.querySelectorAll("[data-capacity]").forEach(b=>b.onclick=()=>{
+    editSite(b.dataset.capacity,false,"storage"); $("capacity").focus(); $("capacity").select();
+  });
+}
+
+let wizard={};
+function restorePage() {
+  const names=readyNames();
+  if (!names.includes(wizard.name)) wizard={name:names[0]};
+  if (!names.length) {
+    $("content").innerHTML='<p>Unter <a href="#sites" class="link">Standorte</a> zuerst ein Ziel freigeben.</p>';
+    return;
+  }
+  const {name,archives,archive,folder="",items,selection=""}=wizard;
+  $("content").innerHTML=`<section class="card restore">
+    <div class="edit-section"><h2>1 · Standort und Archiv</h2><div class="edit-row">
+      <label>Standort<select id="restoreName">${names.map(n=>`<option ${n===name?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
+      <button class="outline" id="listArchives">Archive laden</button></div>
+      ${archives?.length?`<label>Archiv · die letzten 100<select id="archive">${archives.map(a=>`<option ${archive===a?"selected":""}>${esc(a)}</option>`).join("")}</select></label>`:
+        archives?"Keine unterstützten Archive gefunden.":""}</div>
+    ${archive?`<div class="edit-section"><h2>2 · Dateien auswählen</h2>
+      <form class="edit-row" id="searchForm"><label>Im ganzen Archiv suchen<input id="searchPath" type="search" required maxlength="160" placeholder="Datei- oder Ordnername" value="${esc(wizard.query||"")}"></label>
+        <button class="outline">Suchen</button></form>
+      <div class="between"><b>${wizard.query?"Treffer für „"+esc(wizard.query)+"“":"/"+esc(folder)}</b><button id="browse" class="link">${wizard.query?"Zur Ordneransicht":items?"Neu laden":"Archiv öffnen"}</button></div>
+      ${items?`<div class="file-list">${folder?'<button id="up">↑ Übergeordneter Ordner</button>':""}
+        ${items.map((entry,i)=>`<button data-index="${i}">${icon(entry.directory?"folder":"file")}<span>${esc(entry.name)}</span><small>${entry.directory?"Öffnen":bytes(entry.size)}</small></button>`).join("")||(wizard.query?"Keine Treffer.":"Ordner ist leer.")}</div>
+        ${wizard.more?"<small>Die ersten 300 Einträge werden angezeigt. Weitere Pfade direkt eingeben.</small>":""}`:""}
+      <label>Auswahl im Archiv<input id="restorePath" value="${esc(selection)}" placeholder="Leer lassen für das gesamte Archiv"></label>
+      <small>Wähle eine Datei, öffne einen Ordner oder gib den relativen Pfad ein. Ein leeres Feld wählt das gesamte Archiv.</small></div>`:""}
+    </section>
+    <aside class="card"><h2>${icon("restore")} Wiederherstellen</h2>
+      <p>Zuerst mit einem Probelauf prüfen. Dabei liest Borg die ausgewählten Daten, ohne Dateien zu schreiben.</p>
+      <p>Der echte Restore legt ein neues Verzeichnis auf dem Server unter <code>/var/lib/borg-toolkit/restores/</code> an. Prüfe vorher den freien Platz auf diesem Laufwerk.</p>
+      <button class="outline" id="tryRestore" ${archive?"":"disabled"}>Probelauf</button>
+      <button class="primary" id="realRestore" ${archive?"":"disabled"}>Wiederherstellen</button>
+      <small>Ergebnis und Zielpfad erscheinen oben. Prüfe Dateien und Rechte vor der Übernahme.</small>
+    </aside>`;
+  $("restoreName").onchange=e=>{wizard={name:e.target.value}; restorePage();};
+  $("listArchives").onclick=()=>runJob({action:"archives",name},result=>{
+    wizard={name,archives:result.archives,archive:result.archives[0]};
+  });
+  if (!archive) return;
+  $("archive").onchange=e=>{wizard={name,archives,archive:e.target.value}; restorePage();};
+  const browse=path=>runJob({action:"browse",name,archive,path},result=>{
+    wizard={name,archives,archive,folder:path,selection:path,items:result.items,more:result.more};
+  });
+  $("searchForm").onsubmit=e=>{
+    e.preventDefault();
+    const path=$("searchPath").value.trim();
+    if (!path) return;
+    runJob({action:"search",name,archive,path},result=>{
+      wizard={name,archives,archive,query:path,items:result.items,more:result.more};
+    });
+  };
+  $("browse").onclick=()=>browse(folder);
+  if ($("up")) $("up").onclick=()=>browse(folder.split("/").slice(0,-1).join("/"));
+  document.querySelectorAll("[data-index]").forEach(b=>b.onclick=()=>{
+    const item=items[b.dataset.index], path=(folder?folder+"/":"")+item.name;
+    if (item.directory) browse(path);
+    else { wizard.selection=path; $("restorePath").value=path; $("restorePath").focus(); }
+  });
+  $("restorePath").oninput=e=>wizard.selection=e.target.value;
+  $("tryRestore").onclick=()=>runJob({action:"dryrun",name,archive,path:$("restorePath").value});
+  $("realRestore").onclick=()=>{
+    const path=$("restorePath").value;
+    openEditor("Wiederherstellung bestätigen",`<div class="edit-section"><b>${esc(name)} · ${esc(archive)}</b>
+      <p>${path?esc(path):"Gesamtes Archiv"} in ein neues Verzeichnis auf dem Server entpacken?</p>
+      <button class="primary" id="confirmRestore">Jetzt wiederherstellen</button></div>`);
+    $("confirmRestore").onclick=()=>runJob({action:"restore",name,archive,path});
+  };
+}
+
+
+function monitorOptions(value) {
+  return `<option value="">Serverwert · Ein</option>`+options({0:"Aus",1:"Ein"},value);
+}
+function monitoredTargets() {
+  return readyNames().filter(n=>siteProfile(n).enabled && siteProfile(n).monitor);
+}
+function reachLabel(kind,name) {
+  if (kind==="repo" && (!siteProfile(name).enabled||!siteProfile(name).monitor)) return "Prüfung aus";
+  const record=data.reachability;
+  const status=record?.[kind]?.[name];
+  if (!status) return "Ungeprüft";
+  if (status==="timeout") return "Zeitüberschreitung";
+  if (status!=="ok") return "Prüfung fehlgeschlagen";
+  if (data.now-record.time>Math.max(300,(settings.monitorMinutes||15)*120)) return "Messung veraltet";
+  return record.light?"Verbindung erkannt":"Erreichbar";
+}
+function testLabel(name) {
+  const test=data.restoreTests?.[name];
+  if (!test) return "Noch kein Test";
+  if (test.reason==="noSample") return "Keine passende Datei · Größenlimit prüfen";
+  if (test.status!=="ok") return "Test fehlgeschlagen";
+  if (test.backup && data.lastByRepo?.[name]>test.backup) return "Vorheriges Archiv geprüft";
+  return "Restore geprüft";
+}
+function operationsAlert() {
+  const names=monitoredTargets();
+  const sources=data.sources||[];
+  const failed=(a,k)=>a.filter(n=>["timeout","error"].includes(data.reachability?.[k]?.[n]));
+  const down=failed(names,"repo"), missing=failed(sources,"source");
+  const errors=readyNames().filter(n=>["timeout","error"].includes(data.restoreTests?.[n]?.status));
+  const warnings=[];
+  const failedBackups=readyNames().filter(n=>siteProfile(n).enabled && data.failedByRepo?.[n]);
+  const unbound=(data.repos||[]).filter(n=>siteProfile(n).enabled && !data.targets?.[n]?.ready);
+  if (unbound.length) warnings.push("Zuordnung prüfen · "+unbound.join(", "));
+  if (failedBackups.length) warnings.push("Letzte Sicherung fehlgeschlagen · "+failedBackups.join(", "));
+  if (down.length) warnings.push((down.length===names.length?"Alle überwachten Ziele betroffen":"Zielprüfung fehlgeschlagen")+" · "+down.join(", "));
+  if (missing.length) warnings.push("Quellen prüfen · "+missing.join(", "));
+  if (errors.length) warnings.push("Restore-Test fehlgeschlagen · "+errors.join(", "));
+  if (data.update?.status==="available") warnings.push("Toolkit-Update verfügbar");
+  if (!warnings.length) return "";
+  return `<a class="attention" href="#checks">${icon("pulse")}<span>${warnings.map(esc).join("<br>")}</span>${icon("next")}</a>`;
+}
+function monitorPanel() {
+  const targets=readyNames(), sources=data.sources||[];
+  const row=(n,isRepo)=>{
+    const test=isRepo?data.restoreTests?.[n]:null;
+    const profile=isRepo?siteProfile(n):null;
+    const status=reachLabel(isRepo?"repo":"source",n);
+    const color=["Erreichbar","Verbindung erkannt"].includes(status)?"ok":["Prüfung fehlgeschlagen","Zeitüberschreitung"].includes(status)?"error":"pending";
+    const auto=profile?.restoreTest==="off"?"manuell":profile?.testDays?"alle "+profile.testDays+" Tage":"nach dem Backup";
+    return `<div class="probe-row">
+      <div class="probe-name"><span class="tile">${icon(isRepo?"server":"folder")}</span>
+        <div><b>${esc(n)}</b><small>${isRepo?"Ziel · "+(kinds[profile.kind]||"Server"):"Quelle"}</small></div></div>
+      <span class="badge ${color}">${status}</span>
+      ${isRepo?`<div><b class="${test&&test.status!=="ok"?"bad":""}">${testLabel(n)}</b>
+        <small>${test?date(test.time)+(test.size?" · "+bytes(test.size):"")+" · ":""}${auto}</small></div>
+        <button class="link" data-safetest="${esc(n)}">${icon("check")} Restore testen</button>`:""}
+    </div>`;
+  };
+  return `${operationsAlert()}<section class="card probe">
+    <div class="card-head"><div><h2>Erreichbarkeit und Restore-Tests</h2>
+      <small>${data.reachability?"Zuletzt geprüft am "+date(data.reachability.time):"Noch keine Messung"} · ${settings.monitorMinutes?"alle "+settings.monitorMinutes+" Minuten":"manuell"}</small></div>
+      <button class="outline" data-task="monitor">${icon("refresh")} Jetzt messen</button></div>
+    ${targets.map(n=>row(n,true)).join("")}${sources.map(n=>row(n,false)).join("")}
+    <p>${data.reachability?.light?"Während eines laufenden Auftrags wird nur die Verbindung zum Ziel geprüft. ":""}${targets.length?"Eine Stichprobe vergleicht eine wiederhergestellte Datei mit der Prüfsumme im Archiv. Die Automatik lässt sich pro Standort einstellen.":"Richte unter Standorte dein erstes Ziel ein."} <a class="link" href="#sites">Zu den Standorten ${icon("arrow")}</a></p>
+  </section>`;
+}
+function updatePanel() {
+  const update=data.update;
+  const status={current:"Gleicher Git-Basisstand",available:"Update verfügbar",local:"Lokaler Stand voraus",diverged:"Entwicklung abgewichen",error:"Prüfung fehlgeschlagen"};
+  return `<aside class="card"><h2>${icon("box")} Borg Toolkit ${esc(data.version)}</h2>
+    <h3>${status[update?.status]||"Noch nicht geprüft"}</h3>
+    <small>${update?date(update.time)+" · ":""}${settings.updateDays===1?"Täglich":settings.updateDays?"Alle "+settings.updateDays+" Tage":"Nur manuell"}</small>
+    ${update?.local?`<p>Basis ${esc(update.local)} · GitHub ${esc(update.remote)}${update.modified?" · lokale Änderungen":""}</p>`:""}
+    <p>${update?.checkout?"Vor der Installation Änderungen prüfen und die Konfiguration sichern.":"Updates für Archivinstallationen als geprüftes Paket einspielen."}</p>
+    <button class="link" data-task="updates">${icon("refresh")} Nach Updates suchen</button>
+    ${update?.status==="available"&&update.checkout?siteCommand("sudo /opt/borg-toolkit/update.sh"):""}</aside>`;
+}
+

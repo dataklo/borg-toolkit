@@ -1,0 +1,416 @@
+"use strict";
+
+const siteKinds = {local:"Lokale Festplatte",ssh:"SSH / Borg-Host",nfs:"NFS",smb:"SMB",s3:"S3 über rclone",native:"Serverkonfiguration"};
+const weekdays = ["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"];
+const addresses = {
+  local:["/srv/backups/borg","Absoluter Pfad zu einem eigenen Repository. Bei Wechselmedien den Mount separat absichern."],
+  ssh:["ssh://user@host:22/./borg/repo","Ohne Passwort. Bei der Freigabe erhältst du den öffentlichen SSH-Schlüssel für den Hoster."],
+  smb:["//nas/backups","Die SMB-Zugangsdaten liegen auf dem Server in /etc/borg-toolkit/creds/NAME.cred. Pro Ziel wird ein Unterordner angelegt."],
+  nfs:["nas:/export/backups","Das Toolkit verwendet einen eigenen Unterordner mit dem Namen des Ziels."],
+  s3:["remote:bucket/repo","Experimentell. rclone auf dem Server einrichten. Nur als zusätzliche Kopie verwenden."],
+  native:["","Die Verbindung wird über die Konfigurationsdatei auf dem Server verwaltet."]
+};
+const defaultSite = {kind:"local", address:"", location:"", offsite:false, append:false, enabled:true,
+  cadence:"daily", day:1, at:"02:30", compression:"", chunks:"standard", keep:0, upload:0, sources:[], capacity:0, retries:3, delay:5,
+  overlap:"queue",checkpoint:5,monitor:true,protect:false,restoreTest:"off",testDays:7,sampleMiB:64,
+  days:[],excludes:[],minFiles:1,maxDrop:50,maxSizeDrop:0,keepDaily:0,keepWeekly:0,keepMonthly:0,keepYearly:0};
+const retention={keep:"Letzte",keepDaily:"Täglich",keepWeekly:"Wöchentlich",keepMonthly:"Monatlich",keepYearly:"Jährlich"};
+function retentionSummary(site) {
+  return Object.keys(retention).filter(k=>site[k]).map(k=>retention[k]+" "+site[k]).join(" · ")||"Alle Archive";
+}
+const chunkLabels = {standard:"Standard · 2 MiB",fine:"Fein · 512 KiB",extra:"Sehr fein · 128 KiB"};
+function options(items, selected) {
+  return Object.entries(items).map(([v,t])=>`<option value="${esc(v)}" ${String(selected)===v?"selected":""}>${esc(t)}</option>`).join("");
+}
+function siteSchedule(s) {
+  if (!s.enabled) return "Pausiert";
+  if (s.cadence==="hourly") return "Stündlich · Minute "+s.at.slice(3);
+  if (s.cadence==="weekdays") return s.days.map(day=>weekdays[day-1].slice(0,2)).join(", ")+" · "+s.at;
+  const terms={daily:"Täglich", weekly:weekdays[s.day-1], monthly:"Monatlich am "+s.day+"."};
+  return s.cadence==="manual" ? "Nur manuell" : terms[s.cadence]+" · "+s.at;
+}
+function siteNames() {
+  return [...new Set([...(data.repos||[]), ...Object.keys(data.overrides.sites||{})])].sort();
+}
+function siteProfile(name) {
+  return Object.hasOwn(data.overrides.sites||{},name) ? {...defaultSite,...data.overrides.sites[name]} : {...defaultSite, kind:"native"};
+}
+function siteCommand(cmd) {
+  return `<div class="command"><code>${esc(cmd)}</code><button type="button" data-copy title="Kopieren" aria-label="Befehl kopieren">${icon("copy")}</button></div>`;
+}
+function siteBox(name) {
+  const s=siteProfile(name), info=data.targets?.[name]||{};
+  const ready=info.ready, draft=!ready && s.kind!=="native";
+  const kind=s.kind==="native"? "Server":kinds[s.kind];
+  const latest=data.lastGood?.[name] || data.runs.flatMap(r=>r.repos).find(r=>r.name===name && r.status==="ok") || data.lastResult?.[name];
+  const level=s.compression || settings.compression;
+  const status=!ready?"Freigabe fehlt":!s.enabled?"Pausiert":info.exhausted?"Fehler":info.retry?"Neuer Versuch":info.late?"Überfällig":info.due?"Fällig":"Aktiv";
+  const badgeColor=!ready||!s.enabled?"pending":info.exhausted||info.late?"error":info.due?"running":"ok";
+  const keep=s.append||data.inventory?.[name]?.protected?"Nur anhängen":s.protect?"Löschschutz":retentionSummary(s);
+  const next=!info.exhausted && (info.due||info.retry) ?
+    (info.retry>data.now?info.retryText:"Beim nächsten Timer") : info.nextText||"–";
+  const tile=s.kind==="local"?"disk":s.kind==="s3"?"cloud":"server";
+  return `<article class="card sitebox">
+    <div class="site-title"><span class="tile ${tile}">${icon(tile)}</span>
+      <div><h2>${esc(name)}</h2><small>${kind}${s.location?" · "+esc(s.location):""}${s.offsite?" · Extern":""}</small></div>
+      <span class="badge ${badgeColor}">${status}</span>
+    </div>
+    <dl class="plan">
+      <div><dt>${icon("clock")}Zeitplan</dt><dd>${siteSchedule(s)}</dd></div>
+      <div><dt>${icon("compress")}Kompression</dt><dd>${method(level)}</dd></div>
+      <div><dt>${icon("grid")}Blockgröße</dt><dd>${chunkLabels[s.chunks].split(" · ")[1]}</dd></div>
+      <div><dt>${icon("box")}Aufbewahrung</dt><dd>${data.overrides.sites?.[name]||data.inventory?.[name]?.protected?keep:"Serverregel"}</dd></div>
+    </dl>
+    <div class="site-status">${ready?`<small>${info.retry?"Wiederholung "+info.attempts+" von "+s.retries:"Nächster Termin"}</small><b>${esc(next)}</b>
+      <small>Zuletzt neu gespeichert · ${bytes(latest?.added)}</small>
+      <small>${info.queued?"Nachlauf vorgemerkt":info.skipped?"Überlappenden Termin verworfen":""}</small>
+      <small>${reachLabel("repo",name)} · ${s.restoreTest==="off"?"Test aus":testLabel(name)}</small>`:
+      draft?`<small>Einmal auf dem Server freischalten</small>${s.kind==="smb"?siteCommand("sudo /opt/borg-toolkit/bin/smb-credentials.sh "+name):""}${siteCommand("sudo /opt/borg-toolkit/bin/activate.sh "+name)}`:
+      "<small>Die Serverkonfiguration für dieses Ziel fehlt.</small>"}
+    </div>
+    <div class="site-actions">
+      <button class="link" data-edit="${esc(name)}">${icon("settings")} Bearbeiten</button>
+      ${draft && !Object.hasOwn(data.inventory||{},name)?`<button data-discard="${esc(name)}">Entwurf löschen</button>`:`<button data-clone="${esc(name)}">${icon("copy")} Duplizieren</button>`}
+    </div>
+  </article>`;
+}
+function sitesPage() {
+  const names=siteNames();
+  const timerActive=data.timer?.status==="active";
+  const active=names.filter(name=>data.targets?.[name]?.ready && siteProfile(name).enabled);
+  const external=active.filter(name=>siteProfile(name).offsite);
+  const markup=`<section class="site-toolbar">
+      <div><b>${active.length} aktive Ziele</b> · ${external.length} als extern markiert
+        <small>Zeitpläne in Serverzeit (${esc(data.timezone||"lokal")}). „Aktiv“ zeigt die Konfiguration, keine geprüfte Kopie.</small></div>
+      <div class="tools"><button id="import" class="outline">Importieren</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <button id="export" class="outline">Exportieren</button>
+        <button id="addSite" class="primary">＋ Standort anlegen</button></div>
+    </section>
+    <div class="timer-line"><span>${icon("clock")} ${timerActive?"Automatik aktiv":"Automatik prüfen"} · ${timerInfo()}</span>
+      <button class="link" data-task="${timerActive?"disable":"enable"}">${timerActive?"Timer pausieren":"Timer aktivieren"}</button></div>
+    ${names.length?`<div class="site-grid">${names.map(siteBox).join("")}</div>`:
+    `<div class="card start-sites"><h2>Dein erstes Backup-Ziel</h2><p>Lege einen Standort an und wähle, welche Daten er wie oft sichern soll. Mit dem Profil „Monatsarchiv“ kannst du teuren Speicher gezielt nutzen.</p><button class="primary" data-new>Ersten Standort anlegen</button></div>`}
+    <div class="card sourcepanel"><div class="card-head"><h2>Quellen und Kopien</h2>
+      <button class="link" id="sourceHelp">＋ Quelle einrichten</button></div>
+    ${(data.sources||[]).map(id=>{
+      const assigned=active.filter(n=>!siteProfile(n).sources.length||siteProfile(n).sources.includes(id));
+      const seen=new Set(), copies=[];
+      const lines=assigned.map(n=>{
+        const good=data.lastGood?.[n], info=data.targets[n];
+        const newer=good?.sources?.[id] && good.sources[id]===data.sourceVersions?.[id] && good.end>=data.inventory[n].since;
+        const reason=!newer?"Nachweis fehlt":info.late?"überfällig":data.failedByRepo?.[n]?"Fehler":
+          !good.repoId?"ID fehlt":seen.has(good.repoId)?"gleiches Repository":"";
+        if (!reason) {copies.push(n); seen.add(good.repoId);}
+        return esc(n)+" · "+(reason||date(good.end))+(good?.excludeCount?" · mit Filtern":"");
+      });
+      return `<div class="source-row"><b>${esc(id)}</b><span>${copies.length} von ${assigned.length} erfolgreich · ${copies.filter(n=>external.includes(n)).length} extern</span>
+        <small>${lines.join("<br>")||"Keinem aktiven Ziel zugeordnet"}</small></div>`;
+    }).join("")||'<p>Richte eine Quelle ein oder verwende die lokalen Pfade aus der Serverkonfiguration.</p>'}
+    <p>Gezählt werden erfolgreiche Läufe mit der aktuellen Quelle je unterschiedlicher Repository-ID. Filter können einzelne Dateien ausschließen. Plane getrennte Medien, eine räumlich getrennte Kopie und eine zusätzliche Offline-Kopie. Teste regelmäßig eine Wiederherstellung. Die Zuordnung allein belegt keine 3-2-1-Sicherung.</p></div>
+    <p class="site-note">JSON enthält Standortadressen, Zielregeln und Webeinstellungen. Passphrasen, Schlüssel, Quellpfade und Hooks gehören in den separaten, geschützten Recovery-Export.</p>`;
+  $("content").innerHTML=markup;
+  $("addSite").onclick=()=>editSite();
+  $("content").querySelector("[data-new]")?.addEventListener("click",()=>editSite());
+  $("content").querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>editSite(b.dataset.edit));
+  $("content").querySelectorAll("[data-clone]").forEach(b=>b.onclick=()=>editSite(b.dataset.clone,true));
+  $("content").querySelectorAll("[data-discard]").forEach(b=>b.onclick=async()=>{
+    if (!confirm("Diesen noch nicht eingerichteten Standort aus dem Entwurf entfernen?")) return;
+    const updated=structuredClone(data.overrides);
+    delete updated.sites[b.dataset.discard];
+    await submitSites("/api/sites",{settings:updated});
+  });
+  $("sourceHelp").onclick=sourceHelp;
+  $("export").onclick=exportSites;
+  $("import").onclick=()=>$("file").click();
+  $("file").onchange=importSites;
+}
+function openEditor(title, body) {
+  const modal=$("editor");
+  modal.innerHTML=`<div class="card-head"><h2 id="editorTitle">${title}</h2><button id="cancelEdit" aria-label="Schließen">${icon("close")}</button></div>
+    ${body}<div id="siteError" role="alert" hidden></div>`;
+  $("cancelEdit").onclick=()=>modal.close();
+  modal.showModal();
+}
+function siteError(message) {
+  if (!$("editor").open) return warn(message);
+  $("siteError").textContent=message;
+  $("siteError").hidden=false;
+  $("siteError").scrollIntoView({block:"nearest"});
+}
+function editSite(name="",clone=false,pane="target") {
+  const existing=name&&!clone;
+  const s=name?{...siteProfile(name)}:{...defaultSite};
+  if (clone) {s.address=""; if(s.kind==="native") s.kind="local";}
+  const locked=existing && Object.hasOwn(data.inventory||{},name);
+  const types=locked||s.kind==="native"?{[s.kind]:siteKinds[s.kind]}:Object.fromEntries(Object.entries(siteKinds).filter(([k])=>k!=="native"));
+  const levels={"":"Serverwert","none":"Ohne","lz4":"LZ4 · Schnell"};
+  for(let n=1;n<=22;n++) levels["zstd,"+n]="Zstd "+n+(n===3?" · Ausgewogen":n===19?" · Kompakt":"");
+  const sourceNames=[...new Set([...(data.sources||[]),...s.sources])];
+  openEditor(existing?"Standort bearbeiten":clone?"Standort duplizieren":"Standort anlegen",`
+    <form id="siteForm">
+    <div class="profile-tabs" role="group" aria-label="Standort-Einstellungen">
+      ${Object.entries({target:"Ziel",sources:"Quellen",plan:"Zeitplan",retention:"Aufbewahrung",storage:"Betrieb",guard:"Schutz & Tests"}).map(([k,v])=>`<button type="button" data-pane="${k}">${v}</button>`).join("")}
+    </div>
+    <div class="edit-section" data-section="target">
+      <div class="edit-row"><label>Kennung<input required id="siteName" maxlength="96" placeholder="z. B. archiv-berlin" value="${existing?esc(name):""}" ${existing?"readonly":""}></label>
+        <label>Zieltyp<select id="kind">${options(types,s.kind)}</select></label></div>
+      <label id="addrLabel">Zieladresse<input id="address" maxlength="512" value="${esc(s.address)}" ${locked?"readonly":""}></label>
+      <small id="addressHelp"></small>
+      <div class="edit-row"><label>Standort oder Anbieter<input id="location" maxlength="64" placeholder="z. B. Frankfurt" value="${esc(s.location)}"></label>
+        <label class="tick"><input type="checkbox" id="offsite" ${s.offsite?"checked":""}> Räumlich getrennte Kopie</label></div>
+      <label class="tick"><input type="checkbox" id="enabled" ${s.enabled?"checked":""}> Ziel aktivieren, sobald es freigegeben ist</label>
+    </div>
+    <div class="edit-section" data-section="plan">
+      <div class="between"><h3>Sicherungsprofil</h3><select id="preset" aria-label="Voreinstellung">
+        <option value="">Eigene Werte</option><option value="local">Täglich · Schnell</option>
+        <option value="remote">Wöchentlich · Ausgewogen</option><option value="cold">Monatsarchiv · Kompakt</option></select></div>
+      <div class="edit-row timing"><label>Rhythmus<select id="cadence">${options({hourly:"Stündlich",daily:"Täglich",weekly:"Wöchentlich",weekdays:"Wochentage",monthly:"Monatlich",manual:"Nur manuell"},s.cadence)}</select></label>
+        <label id="dayLabel">Tag<select id="day"></select></label>
+        <label id="timeLabel">Uhrzeit (${esc(data.timezone||"Server")})<input type="time" required step="900" id="at" value="${s.at}"></label>
+        <label id="minuteLabel">Minute<select id="minute">${options({"00":"00",15:"15",30:"30",45:"45"},s.at.slice(3))}</select></label></div>
+      <div id="weekdays">${weekdays.map((day,i)=>`<label class="tick"><input type="checkbox" value="${i+1}" ${s.days.includes(i+1)?"checked":""}>${day.slice(0,2)}</label>`).join("")}</div>
+      <small id="whenHelp"></small>
+      <label>Wenn der vorherige Lauf noch aktiv ist<select id="overlap">${options({queue:"Einen Lauf direkt danach nachholen",skip:"Verpassten Termin verwerfen"},s.overlap)}</select></label>
+      <small>Mehrere verpasste Termine werden zu einem Nachlauf zusammengefasst. Ein laufendes Backup wird nie abgebrochen.</small>
+      <div class="edit-row"><label>Kompression<select id="level">${options(levels,s.compression)}</select></label>
+        <label>Deduplizierung · Blockgröße<select id="chunks">${options(chunkLabels,s.chunks)}</select></label></div>
+      <small id="chunkHelp"></small>
+      <label id="rateLabel">Upload-Limit (KiB/s, 0 für unbegrenzt)<input id="upload" type="number" min="0" max="10000000" value="${s.upload}" required></label>
+    </div>
+    <div class="edit-section" data-section="retention">
+      <h3>Welche Archive sollen bleiben?</h3>
+      <div class="rule-grid">${Object.entries(retention).map(([k,v])=>`<label>${v}<input id="${k}" type="number" min="0" max="9999" value="${s[k]}" required></label>`).join("")}</div>
+      <small>Alle Werte auf 0 behalten alles. Jede aktive Regel schützt weitere Archive dieses Hosts. Borg behält pro Zeitraum die letzte passende Sicherung. Ältere Archive außerhalb der Regeln können gelöscht werden.</small>
+      <button id="previewRules" type="button" class="outline" ${data.targets?.[name]?.ready&&existing?"":"hidden"}>Löschvorschau laden</button>
+      <div id="retentionPreview" role="status" hidden></div>
+      <label class="tick"><input type="checkbox" id="protect" ${s.protect?"checked":""}> Löschschutz im Toolkit · alle Archive behalten</label>
+      <label class="tick"><input type="checkbox" id="append" ${s.append?"checked":""} ${locked?"disabled":""}> Bei Einrichtung als Append-only anlegen</label>
+      <small>Gegen Löschungen außerhalb des Toolkits hilft eine Beschränkung beim Anbieter oder eine unveränderliche Kopie. Append-only ist nach Freigabe gesperrt.</small>
+    </div>
+    <div class="edit-section" data-section="storage"><h3>Speicher und Wiederholungen</h3>
+      <label>Maximale Kapazität in GB<input id="capacity" type="number" min="0" max="10000000" value="${s.capacity}" required></label>
+      <small>0 verwendet die Servervorgabe oder das Dateisystem. Bei einem Hoster die gebuchte Quote in GB eintragen. Das ist eine Anzeige- und Warngrenze.</small>
+      <div class="edit-row"><label>Weitere Versuche<input id="retries" type="number" min="0" max="8" value="${s.retries}" required></label>
+        <label>Abstand in Minuten<input id="delay" type="number" min="1" max="1440" value="${s.delay}" required></label></div>
+      <label>Borg-Checkpoint in Minuten<input id="checkpoint" type="number" min="1" max="60" value="${s.checkpoint}" required></label>
+      <small>Ein neuer Versuch kann bereits gespeicherte Blöcke wiederverwenden. Borg durchsucht die Quellen erneut.</small>
+      <small>Bei Fehlern nur dieses Ziel erneut sichern, ohne Bereinigung. Der Backup-Timer muss aktiv sein. 0 Versuche schaltet Wiederholungen ab.</small>
+    </div>
+    <div class="edit-section" data-section="guard"><h3>Schutz vor unvollständigen Backups</h3>
+      <div class="edit-row timing">
+        <label>Mindestens Dateien<input type="number" id="minFiles" required min="0" max="1000000000" value="${s.minFiles}"></label>
+        <label>Weniger Dateien (%)<input type="number" id="maxDrop" required min="0" max="100" value="${s.maxDrop}"></label>
+        <label>Weniger Daten (%)<input type="number" id="maxSizeDrop" required min="0" max="100" value="${s.maxSizeDrop}"></label></div>
+      <small>Unter dem Minimum oder ab diesem Rückgang gegenüber dem letzten Erfolg zählt der Lauf als Fehler. Alle Archive bleiben erhalten. 0 schaltet die jeweilige Grenze aus.</small>
+      <h3>Überwachung und Wiederherstellung</h3>
+      <label class="tick"><input type="checkbox" id="monitor" ${s.monitor?"checked":""}> Erreichbarkeit regelmäßig prüfen</label>
+      <label>Automatischer Restore-Test<select id="restoreTest">${options({off:"Aus",sample:"Eine Datei wiederherstellen und prüfen",full:"Ganzes Archiv probelesen und eine Datei prüfen"},s.restoreTest)}</select></label>
+      <div class="edit-row" id="testOptions">
+        <label>Abstand in Tagen<input id="testDays" type="number" min="0" max="90" value="${s.testDays}" required></label>
+        <label>Max. Dateigröße in MiB<input id="sampleMiB" type="number" min="1" max="2048" value="${s.sampleMiB}" required></label>
+      </div>
+      <small>0 Tage prüft das letzte erfolgreiche Archiv nach jedem Lauf. Die Stichprobe landet nur im temporären Speicher des Servers. Die Automatik muss aktiv sein.</small>
+    </div>
+    <div class="edit-section" data-section="sources"><h3>Quellen</h3>
+      <label class="tick"><input id="allSources" type="checkbox" ${s.sources.length?"":"checked"}> Alle konfigurierten Quellen, auch zukünftige</label>
+      <div id="sourceList">${sourceNames.map(id=>`<label class="tick"><input type="checkbox" value="${esc(id)}" ${s.sources.includes(id)?"checked":""}>${esc(id)}${data.sources?.includes(id)?"":" (fehlt)"}</label>`).join("")||"Zuerst eine Quelle auf dem Server anlegen."}</div>
+      <label>Ausschlüsse für dieses Ziel<textarea rows="5" id="excludes" placeholder="*.tmp&#10;Cache&#10;Downloads/*.iso">${esc(s.excludes.join("\n"))}</textarea></label>
+      <small>Ein Muster je Zeile, maximal 64. Gilt unter allen Quellpfaden zusätzlich zu den Serverfiltern. * steht für beliebige Zeichen im Namen, ? für ein Zeichen. Ordnernamen schließen auch Unterordner aus.</small>
+    </div>
+    <div class="actions"><small>${locked?"Gilt ab dem nächsten Lauf.":"Neue Ziele erfordern eine einmalige Freigabe auf dem Server."}</small><button class="primary" id="saveSite">Standort speichern</button></div>
+    </form>`);
+  const form=$("siteForm");
+  function selectPane(key) {
+    for (const section of form.querySelectorAll("[data-section]")) section.hidden=key!==section.dataset.section;
+    for (const button of form.querySelectorAll("[data-pane]")) button.setAttribute("aria-pressed",key===button.dataset.pane);
+    $("editor").scrollTop=0;
+  }
+  form.querySelectorAll("[data-pane]").forEach(b=>b.onclick=()=>selectPane(b.dataset.pane));
+  form.addEventListener("invalid",()=>{
+    const first=form.querySelector("input:invalid,select:invalid,textarea:invalid");
+    if (first) selectPane(first.closest("[data-section]").dataset.section);
+  },true);
+  selectPane(pane);
+  function schedule(day) {
+    const rate=$("cadence").value;
+    $("timeLabel").hidden=["manual","hourly"].includes(rate);
+    $("minuteLabel").hidden=rate!=="hourly";
+    $("weekdays").hidden=rate!=="weekdays";
+    $("dayLabel").hidden=!["weekly","monthly"].includes(rate);
+    const days=rate==="weekly"?weekdays:Array.from({length:31},(_,i)=>(i+1)+".");
+    $("day").innerHTML=options(Object.fromEntries(days.map((d,i)=>[i+1,d])),day);
+    $("whenHelp").textContent=rate==="hourly"?"Einmal pro Stunde zur gewählten Minute.":rate==="manual"?"Nur bei manuellem Start.": "Uhrzeit in 15-Minuten-Schritten."+(rate==="monthly"?" Fehlende Monatstage fallen auf den letzten Tag des Monats.":"");
+  }
+  function connection() {
+    const kind=$("kind").value;
+    $("address").placeholder=addresses[kind][0];
+    $("addressHelp").textContent=addresses[kind][1];
+    $("address").required=kind!=="native";
+    $("addrLabel").hidden=kind==="native";
+    $("rateLabel").hidden=!["ssh","native"].includes(kind);
+  }
+  function packing() {
+    const chunk=$("chunks").value;
+    $("chunkHelp").textContent=(chunk==="standard"?"Borg erkennt gleiche Blöcke automatisch.":"Kleinere Blöcke können bei kleinen Änderungen helfen. Sie benötigen mehr RAM und Metadaten.")+" Richtwerte für die mittlere Größe. Ein Wechsel kann vorübergehend mehr Platz belegen. "+advice($("level").value||settings.compression);
+  }
+  $("kind").onchange=connection;
+  $("cadence").onchange=()=>schedule(1);
+  $("chunks").onchange=$("level").onchange=packing;
+  $("allSources").onchange=()=>$("sourceList").hidden=$("allSources").checked;
+  const ruleKeys=Object.keys(retention);
+  const readRules=()=>Object.fromEntries(ruleKeys.map(k=>[k,Number($(k).value)]));
+  const result=$("retentionPreview"), preview=$("previewRules");
+  let generation=0;
+  function clearPreview() {generation++; result.hidden=true;}
+  ruleKeys.forEach(k=>$(k).oninput=clearPreview);
+  $("append").onchange=$("protect").onchange=()=>{
+    clearPreview();
+    const protectedRepo=$("append").checked||$("protect").checked||Boolean(locked&&data.inventory[name].protected);
+    for(const k of ruleKeys) {
+      $(k).disabled=protectedRepo;
+      if (protectedRepo) $(k).value=0;
+    }
+    preview.disabled=protectedRepo;
+  };
+  preview.onclick=async()=>{
+    for (const k of ruleKeys) if (!$(k).reportValidity()) return;
+    const rules=readRules(), started=++generation;
+    result.hidden=false;
+    $("siteError").hidden=true;
+    if (!Object.values(rules).some(Boolean)) {result.textContent="Alle Archive bleiben erhalten."; return;}
+    result.textContent="Borg prüft die vorhandenen Archive …";
+    let received=false;
+    await runJob({action:"preview",name,rules},status=>{
+      if (started!==generation) return;
+      received=true;
+      const p=status.preview;
+      result.innerHTML=p.protected?"Löschschutz auf dem Server aktiv.":`<b>${p.kept} bleiben · ${p.removed} würden gelöscht</b>
+        <p>Stand jetzt, vor dem nächsten Backup. Es wurde nichts gelöscht.</p>
+        ${p.removed?`<details><summary>Betroffene Archive${p.removed>100?" (erste 100)":""}</summary>${p.archives.map(esc).join("<br>")}</details>`:""}`;
+    });
+    if (!received) result.hidden=true;
+  };
+  $("restoreTest").onchange=()=>$("testOptions").hidden=$("restoreTest").value==="off";
+  $("restoreTest").onchange();
+  $("preset").onchange=()=>{
+    const preset=$("preset").value;
+    if (!preset) return;
+    $("cadence").value={local:"daily",remote:"weekly",cold:"monthly"}[preset];
+    $("level").value={local:"lz4",remote:"zstd,3",cold:"zstd,19"}[preset];
+    $("chunks").value="standard";
+    schedule(preset==="remote"?7:1);
+    packing();
+  };
+  schedule(s.day); connection(); packing(); $("append").onchange(); $("allSources").onchange();
+  $("siteForm").onsubmit=async e=>{
+    e.preventDefault();
+    const id=$("siteName").value.trim();
+    if (!existing && siteNames().includes(id)) return siteError("Kennung bereits vergeben.");
+    const sources=$("allSources").checked?[]:[...$("sourceList").querySelectorAll(":checked")].map(cb=>cb.value);
+    if (!$("allSources").checked && !sources.length) return siteError("Mindestens eine Quelle auswählen.");
+    const days=[...$("weekdays").querySelectorAll(":checked")].map(cb=>Number(cb.value));
+    if ($("cadence").value==="weekdays" && !days.length) {
+      selectPane("plan");
+      return siteError("Mindestens einen Wochentag auswählen.");
+    }
+    const excludes=$("excludes").value.split("\n").map(p=>p.trim()).filter(Boolean);
+    const profile={days,excludes,...readRules(),minFiles:Number($("minFiles").value),
+      maxDrop:Number($("maxDrop").value),maxSizeDrop:Number($("maxSizeDrop").value),kind:$("kind").value,address:$("address").value.trim(),location:$("location").value.trim(),
+      offsite:$("offsite").checked,append:$("append").checked,enabled:$("enabled").checked,
+      cadence:$("cadence").value,day:Number($("day").value),at:$("cadence").value==="hourly"?"00:"+$("minute").value:$("at").value,compression:$("level").value,
+      protect:$("protect").checked,monitor:$("monitor").checked,overlap:$("overlap").value,
+      checkpoint:Number($("checkpoint").value),restoreTest:$("restoreTest").value,
+      testDays:Number($("testDays").value),sampleMiB:Number($("sampleMiB").value),
+      capacity:Number($("capacity").value), retries:Number($("retries").value), delay:Number($("delay").value),
+      chunks:$("chunks").value,upload:$("rateLabel").hidden?0:Number($("upload").value),sources};
+    if (ruleKeys.some(k=>profile[k]) && (!existing || ruleKeys.some(k=>profile[k]!==s[k])) &&
+        !confirm("Diese Regeln erlauben das Löschen älterer Archive ab der nächsten regulären Sicherung. "+retentionSummary(profile)+". Speichern?")) return;
+    const next={...data.overrides,sites:{...data.overrides.sites,[id]:profile}};
+    await submitSites("/api/sites",{settings:next});
+  };
+}
+
+async function siteRequest(url, body) {
+  const response=await fetch(url, {method:"POST",
+    headers:{"Content-Type":"application/json","X-Borg-Toolkit":"1"},
+    body:JSON.stringify({previous:data.overrides,...body})});
+  const result=await response.json();
+  if (!response.ok) throw Error(result.error||"Bitte Datei und Verbindung prüfen.");
+  return result;
+}
+async function submitSites(url,body) {
+  try {
+    await siteRequest(url,body);
+    $("editor").close();
+    await refresh();
+    toast("Standorte gespeichert. Neue Ziele auf dem Server freigeben.");
+  } catch (e) { siteError(e.message); }
+}
+async function exportSites() {
+  try {
+    const response=await fetch("/api/export");
+    if (!response.ok) throw Error();
+    const file=URL.createObjectURL(await response.blob());
+    const link=document.createElement("a");
+    link.href=file;
+    link.download="borg-standorte.json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(file),10000);
+  } catch { warn("Export fehlgeschlagen. Einstellungen und Verbindung prüfen."); }
+}
+async function importSites(event) {
+  const file=event.target.files[0];
+  event.target.value="";
+  if (!file) return;
+  if (file.size>524288) return warn("Die Datei ist größer als 512 KiB.");
+  openEditor("Import prüfen",'<div id="review" class="edit-section">Datei wird geprüft …</div>');
+  const review=$("review");
+  try {
+    const doc=JSON.parse(await file.text());
+    const next=await siteRequest("/api/import",{document:doc,confirm:false});
+    if (review!==$("review") || !$("editor").open) return;
+    const globals={monitorMinutes:"Erreichbarkeit (Min.)",alerts:"Meldungen",updateDays:"Updates (Tage)",load:"Lastgrenze (%)",stagger:"Startabstand (Min.)",jobs:"Parallele Jobs",compression:"Standardkompression",hours:"Warnschwelle in Stunden"};
+    const changes=Object.keys(globals).filter(k=>Object.hasOwn(doc.settings,k)).map(k=>
+      `<div>${globals[k]} · ${esc(next[k])}</div>`).join("");
+    const rows=Object.keys(doc.settings.sites||{}).map(name=>{
+      const s=next.sites[name];
+      return `<div class="import-row"><b>${esc(name)} · ${siteNames().includes(name)?"Aktualisieren":"Neu"}</b>
+        <small>${esc(s.address||"Serverkonfiguration")} · ${siteSchedule(s)} · ${method(s.compression||next.compression||data.defaults.compression)} · ${chunkLabels[s.chunks]}</small>
+        <small>Quellen · ${s.sources.map(esc).join(", ")||"Alle"} · ${retentionSummary(s)} · ${s.excludes.length} Ausschlüsse · Minimum ${s.minFiles} Dateien</small></div>`;
+    }).join("");
+    review.innerHTML=`<p>Die angegebenen Profile und Einstellungen werden übernommen. Alle übrigen Standorte bleiben erhalten. Prüfe insbesondere Quellen und Löschregeln.</p>
+      ${changes}${rows}${changes||rows?'<button class="primary" id="accept">Import bestätigen</button>':"Keine Einstellungen in dieser Datei."}`;
+    if ($("accept")) $("accept").onclick=()=>submitSites("/api/import",{document:doc,confirm:true});
+  } catch (e) {
+    review.textContent="Import abgebrochen.";
+    siteError(e instanceof SyntaxError?"Keine gültige JSON-Datei.":e.message);
+  }
+}
+function sourceHelp() {
+  openEditor("Quelle einrichten",`<form id="sourceForm" class="edit-section">
+    <p>Erstelle den Befehl für deinen Backup-Server. Er wird hier nur angezeigt. Zugangsdaten bleiben auf dem Server.</p>
+    <div class="edit-row"><label>Kennung<input required id="sourceName" maxlength="96" placeholder="fotos"></label>
+      <label>Typ<select id="sourceKind"><option value="local">Lokaler Ordner</option><option value="nfs">NFS</option><option value="smb">SMB</option></select></label></div>
+    <label>Quellpfad<input required id="sourcePath" placeholder="/srv/fotos"></label>
+    <button class="primary">Befehle anzeigen</button>
+    <div id="sourceCommands"></div></form>`);
+  $("sourceKind").onchange=()=>{
+    $("sourcePath").placeholder={local:"/srv/fotos",smb:"//nas/fotos",nfs:"nas:/export/fotos"}[$("sourceKind").value];
+    $("sourcePath").value="";
+  };
+  $("sourceForm").oninput=()=>{ $("sourceCommands").textContent=""; $("siteError").hidden=true; };
+  $("sourceForm").onsubmit=e=>{
+    e.preventDefault();
+    const id=$("sourceName").value.trim(), kind=$("sourceKind").value, path=$("sourcePath").value.trim();
+    const valid={local:/^\/[\w ./-]+$/,nfs:/^[\w.-]+:\/[\w./-]+$/,smb:/^\/\/[\w.-]+\/[\p{L}\p{N}_ .$-]+$/u};
+    if (!/^[\w][\w.-]{0,95}$/.test(id)||id==="__proto__"||!valid[kind].test(path)||path.split("/").includes(".."))
+      return siteError("Kennung und Pfad prüfen. Beispiel für den Pfad: "+$("sourcePath").placeholder);
+    const verb={local:"add-local",smb:"add",nfs:"add-nfs"}[kind];
+    const command="sudo /opt/borg-toolkit/bin/sourcectl.sh "+verb+" "+id+" '"+path+"'"+(kind!=="local"?" /mnt/src/"+id:"");
+    $("sourceCommands").innerHTML=(kind==="smb"?siteCommand("sudo /opt/borg-toolkit/bin/smb-credentials.sh "+id):"")+
+      siteCommand(command)+siteCommand("sudo /opt/borg-toolkit/bin/doctor.sh")+
+      "<small>Danach die Ansicht aktualisieren. Beim ersten Systemcheck fehlen eventuell noch Ziele.</small>";
+  };
+}
+

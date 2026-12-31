@@ -7,4 +7,4 @@ After=network-online.target
 Type=oneshot
 Environment=CONFIG_DIR=/etc/borg-toolkit
 Environment=STATE_DIR=/var/lib/borg-toolkit
-ExecStart=/opt/borg-toolkit/backup.sh
+ExecStart=/opt/borg-toolkit/backup.sh --scheduled

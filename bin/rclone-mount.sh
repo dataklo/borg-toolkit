@@ -18,4 +18,5 @@ load_conf "$CFG"
 mkdir -p "$MOUNTPOINT"
 
 # Foreground mount (systemd manages process)
-exec rclone mount "$RCLONE_REMOTE" "$MOUNTPOINT" ${RCLONE_OPTS:-"--vfs-cache-mode writes --dir-cache-time 60s"}
+read -ra options <<< "${RCLONE_OPTS:---vfs-cache-mode writes --dir-cache-time 60s}"
+exec rclone mount "$RCLONE_REMOTE" "$MOUNTPOINT" "${options[@]}"

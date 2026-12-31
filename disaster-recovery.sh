@@ -35,8 +35,4 @@ case "${run_restore,,}" in
     ;;
 esac
 
-if [[ -n "$auto_cfg" ]]; then
-  "${SCRIPT_DIR}/restore.sh" --config-archive "$auto_cfg"
-else
-  "${SCRIPT_DIR}/restore.sh"
-fi
+exec "$SCRIPT_DIR/restore.sh"

@@ -1,7 +1,7 @@
 [Unit]
 Description=borg-toolkit capacity forecast
 Wants=network-online.target
-After=network-online.target
+After=network-online.target backup.service weekly-check.service
 
 [Service]
 Type=oneshot

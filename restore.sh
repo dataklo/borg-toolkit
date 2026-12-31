@@ -16,11 +16,10 @@ elif [[ -n "${1:-}" ]]; then
   die "Usage: restore.sh [--config-archive <config_export.tar.gz>]"
 fi
 
-# Ensure mounts for smb/nfs/s3 repos (ssh needs nothing)
-"${SCRIPT_DIR}/bin/mountctl.sh" mount-all || true
-
 if [[ -n "$CONFIG_ARCHIVE" ]]; then
-  "${SCRIPT_DIR}/bin/configctl.sh" import "$CONFIG_ARCHIVE"
+  "$SCRIPT_DIR/bin/configctl.sh" import "$CONFIG_ARCHIVE"
+  # Reload the restored env (including the encryption passphrase).
+  source "$SCRIPT_DIR/lib/common.sh"
 fi
 
 shopt -s nullglob
@@ -37,6 +36,7 @@ for cfg in "${cfgs[@]}"; do
   repo_url="${REPO_URL}"
 
   case "${TYPE:-}" in
+    local) endpoint="local:$REPO_URL"; label="Lokal → $REPO_URL" ;;
     ssh) endpoint="ssh:${REPO_URL}"; label="SSH -> ${REPO_URL}" ;;
     smb) endpoint="smb:${REMOTE}"; label="SMB -> ${REMOTE}" ;;
     nfs) endpoint="nfs:${REMOTE}"; label="NFS -> ${REMOTE}" ;;
@@ -59,6 +59,7 @@ for i in "${!endpoint_keys[@]}"; do
 done
 
 read -rp "Endpunkt-Index auswählen: " ep_idx
+[[ "$ep_idx" =~ ^(0|[1-9][0-9]*)$ ]] || die "Ungültiger Index"
 selected_ep="${endpoint_keys[$ep_idx]:-}"
 [[ -n "$selected_ep" ]] || die "Ungültige Auswahl."
 
@@ -80,6 +81,7 @@ for i in "${!repo_names[@]}"; do
 done
 
 read -rp "Repo-Index auswählen: " repo_idx
+[[ "$repo_idx" =~ ^(0|[1-9][0-9]*)$ ]] || die "Ungültiger Index"
 REPO="${repo_urls[$repo_idx]:-}"
 [[ -n "$REPO" ]] || die "Ungültige Repo-Auswahl."
 
@@ -87,21 +89,24 @@ selected_name="${repo_names[$repo_idx]}"
 selected_cfg="${CONFIG_DIR}/repos.d/${selected_name}.conf"
 load_conf "$selected_cfg"
 configure_repo_access
+mount_repo "$selected_cfg"
 
 echo
 echo "Letzte Archive (max 50):"
-borg list "$REPO" | tail -n 50
+borg list --last 50 "$REPO"
 echo
 read -rp "Archive name (exact): " ARCH
 read -rp "Target directory: " TARGET
 read -rp "Optional subpath (leave empty for all): " SUBPATH
 
-mkdir -p "$TARGET"
+[[ -n "$ARCH" && -n "$TARGET" ]] || die "Archiv und Ziel erforderlich"
+mkdir -p -- "$TARGET"
+[[ -z "$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)" ]] || die "Zielverzeichnis muss leer sein"
 cd "$TARGET"
 
 if [[ -n "$SUBPATH" ]]; then
   echo "Restoring subpath: $SUBPATH"
-  borg extract --verbose "$REPO::$ARCH" "$SUBPATH"
+  borg extract --verbose -- "$REPO::$ARCH" "${SUBPATH#/}"
 else
   borg extract --verbose "$REPO::$ARCH"
 fi

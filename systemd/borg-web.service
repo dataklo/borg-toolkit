@@ -1,0 +1,27 @@
+[Unit]
+Description=Borg Toolkit – lokales Backup-Dashboard
+After=network.target
+
+[Service]
+User=borg-web
+Group=borg-web
+StateDirectory=borg-toolkit-web
+StateDirectoryMode=0700
+LoadCredential=password:/etc/borg-toolkit/web.password
+ExecStart=/usr/bin/python3 -B /usr/local/lib/borg-toolkit-web/server.py --password-file %d/password
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/etc/borg-toolkit -/var/lib/borg-toolkit/keys
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

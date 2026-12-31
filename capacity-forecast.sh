@@ -9,6 +9,8 @@ source "${SCRIPT_DIR}/lib/notify.sh"
 
 require_root
 require_cmd python3
+maintenance_lock
+sync_dashboard
 HOST="$(hostname -s)"
 STATE_CAP_DIR="${STATE_DIR}/capacity"
 mkdir -p "$STATE_CAP_DIR"
@@ -34,28 +36,13 @@ print(int(v*(1024**3)))
 PY_GB
 }
 
-parse_human_size_to_bytes(){
-  local value="$1" unit="$2"
-  python3 - "$value" "$unit" <<'PY'
-import sys
-value=float(sys.argv[1].replace(',', '.'))
-unit=sys.argv[2].strip().lower().replace('ib','b')
-mult={
-  'b':1,
-  'kb':1000,'mb':1000**2,'gb':1000**3,'tb':1000**4,'pb':1000**5,
-  'kib':1024,'mib':1024**2,'gib':1024**3,'tib':1024**4,'pib':1024**5,
-}
-# tolerate short units
-if unit in ('k','m','g','t','p'):
-  unit=unit+'ib'
-print(int(value*mult.get(unit,1)))
-PY
-}
-
+failed=0
 report="📈 Borg Capacity Forecast auf ${HOST}\n"
 
 shopt -s nullglob
-for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
+configs=("$CONFIG_DIR"/repos.d/*.conf)
+(( ${#configs[@]} )) || die "No repositories configured"
+for cfg in "${configs[@]}"; do
   load_conf "$cfg"
   repo_name="${REPO_NAME:-$(basename "$cfg" .conf)}"
   repo_url="${REPO_URL:?Missing REPO_URL in $cfg}"
@@ -67,17 +54,20 @@ for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
   [[ "$repo_capacity_bytes" =~ ^[0-9]+$ ]] || repo_capacity_bytes="0"
   configure_repo_access
 
-  line="$(borg info "$repo_url" 2>/dev/null | awk -F':' '/Repository size/{print $2; exit}' | xargs || true)"
-  if [[ -z "$line" ]]; then
-    report+="\n⚠️ ${repo_name}: Repository size nicht lesbar"
+  # Borg 1.x reports compressed, unique chunk bytes via JSON. This is
+  # an estimate, excluding repository overhead and uncompacted segments.
+  valid_name "$repo_name"
+  if ! mount_repo "$cfg" || ! bytes="$(borg info --json "$repo_url" |
+      python3 -c 'import json,sys; print(int(json.load(sys.stdin)["cache"]["stats"]["unique_csize"]))')"; then
+    report+="\n⚠️ ${repo_name}: Größe nicht lesbar"
+    failed=1
     continue
   fi
-
-  size_value="$(echo "$line" | awk '{print $1}')"
-  size_unit="$(echo "$line" | awk '{print $2}')"
-  [[ -n "$size_value" && -n "$size_unit" ]] || { report+="\n⚠️ ${repo_name}: Repository size Format unbekannt (${line})"; continue; }
-
-  bytes="$(parse_human_size_to_bytes "$size_value" "$size_unit")"
+  path="$repo_url"
+  if [[ "$TYPE" == s3 ]]; then path=""; fi
+  journal capacity "$repo_name" "$bytes" "$path" "$repo_capacity_bytes"
+  manual_limit=$(python3 "$SCRIPT_DIR/web/state.py" limit "$repo_name")
+  if (( manual_limit )); then repo_capacity_bytes="$manual_limit"; fi
   now="$(date +%s)"
   state_file="${STATE_CAP_DIR}/${repo_name}.state"
 
@@ -112,6 +102,7 @@ for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
   if (( repo_capacity_bytes > 0 )); then
     usage_percent=$(( bytes * 100 / repo_capacity_bytes ))
     report+=" (Auslastung ${usage_percent}% von $(numfmt --to=iec-i --suffix=B "$repo_capacity_bytes" 2>/dev/null || echo "${repo_capacity_bytes}B"))"
+    if (( usage_percent < WARN_PERCENT )); then percent_notified=0; fi
     if (( usage_percent >= WARN_PERCENT && percent_notified == 0 )); then
       report+=" ⚠️ Schwelle ${WARN_PERCENT}% überschritten"
       percent_notified="1"
@@ -125,4 +116,7 @@ for cfg in "${CONFIG_DIR}/repos.d/"*.conf; do
   } > "$state_file"
 done
 
-notify_send "$(echo -e "$report" | head -c 3500)"
+if (( failed )); then report="❌ $report"; fi
+printf '%b\n' "$report"
+notify_send "$(printf '%b' "${report:0:3000}")"
+exit "$failed"

@@ -1,0 +1,10 @@
+[Unit]
+Description=Evaluate Borg Toolkit monitoring tasks
+
+[Timer]
+OnCalendar=*-*-* *:*:30
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

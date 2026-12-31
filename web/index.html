@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/storage.svg">
+  <title>Borg Toolkit</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/manage.js"></script>
+  <script defer src="/sites.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#overview" aria-label="Borg Toolkit Übersicht">
+      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+        <path fill="#15399e" d="m1 22 17-9 17 9v4l-17 9-17-9z"/>
+        <path fill="#fff" d="m1 20 17-9 17 9-17 9z"/>
+        <path fill="#265af1" d="m1 15 17-9 17 9v4l-17 9-17-9z"/>
+        <path fill="#fff" d="m1 13 17-9 17 9-17 9z"/>
+        <path fill="#4479ff" d="m1 10 17-9 17 9v2l-17 9-17-9z"/>
+      </svg>Borg Toolkit
+    </a>
+    <nav aria-label="Hauptmenü">
+      <a href="#overview" data-icon="grid">Übersicht</a>
+      <a href="#sites" data-icon="server">Standorte</a>
+      <a href="#storage" data-icon="disk">Speicher</a>
+      <a href="#restore" data-icon="restore">Restore</a>
+      <a href="#history" data-icon="history">Verlauf</a>
+      <a href="#checks" data-icon="pulse">Systemcheck</a>
+      <a href="#settings" data-icon="settings">Einstellungen</a>
+    </nav>
+    <span class="host" id="host"></span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="heading">
+    <h1 id="title">Backup-Übersicht</h1>
+    <div class="sync">
+      <button class="primary" id="startBackup" hidden>Backup starten</button>
+      <span id="time"></span>
+      <button class="outline" type="button" id="refresh" data-icon="refresh" title="Aktualisieren"><span>Aktualisieren</span></button>
+    </div>
+  </div>
+  <div id="jobStatus" hidden></div>
+  <div id="warning" role="alert" hidden></div>
+  <div id="content">Status wird geladen …</div>
+</main>
+<dialog id="editor" aria-labelledby="editorTitle"></dialog>
+<dialog id="details" aria-labelledby="detailTitle"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

@@ -7,7 +7,7 @@ After=network-online.target
 Type=simple
 Environment=CONFIG_DIR=/etc/borg-toolkit
 ExecStart=/opt/borg-toolkit/bin/rclone-mount.sh %i
-ExecStop=/bin/fusermount3 -uz /mnt/repo/%i
+# rclone unmounts its configured path on SIGTERM.
 Restart=always
 RestartSec=5
 

@@ -10,14 +10,14 @@ usage(){
   cat <<EOF
 Usage:
   bootstrap-remote-repo.sh --host <ip/host> [--port 22] --ssh-user <root|user> \
-    --backup-user <backup> --repo-path </srv/borg/repo> [--pubkey <path>]
+    --backup-user <borgstore> --repo-path </srv/borg/repo> [--pubkey <path>]
 
 Example:
-  bootstrap-remote-repo.sh --host 1.2.3.4 --port 22 --ssh-user root --backup-user backup --repo-path /srv/borg/repo
+  bootstrap-remote-repo.sh --host 1.2.3.4 --port 22 --ssh-user root --backup-user borgstore --repo-path /srv/borg/repo
 EOF
 }
 
-HOST=""; PORT="22"; SSH_USER=""; BACKUP_USER="backup"; REPO_PATH="/srv/borg/repo"; PUBKEY=""
+HOST=""; PORT="22"; SSH_USER=""; BACKUP_USER="borgstore"; REPO_PATH="/srv/borg/repo"; PUBKEY=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,23 +40,23 @@ if [[ -z "$PUBKEY" ]]; then
   else die "No public key found. Provide --pubkey"; fi
 fi
 
-PUB="$(cat "$PUBKEY")"
+[[ "$BACKUP_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$BACKUP_USER" != root ]] || die "Invalid backup user"
+[[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$HOST" =~ ^[a-zA-Z0-9._-]+$ ]] || die "Invalid host or user"
+[[ "$PORT" =~ ^[1-9][0-9]{0,4}$ && "$PORT" -le 65535 ]] || die "Invalid port"
+[[ "$REPO_PATH" =~ ^/[a-zA-Z0-9_./-]+$ && "$REPO_PATH" != *..* ]] || die "Invalid repo path"
+ssh-keygen -l -f "$PUBKEY" >/dev/null
+[[ "$(awk 'END {print NR}' "$PUBKEY")" == 1 ]] || die "Expected one public key"
 
 remote() {
   ssh -p "$PORT" -o StrictHostKeyChecking=accept-new "${SSH_USER}@${HOST}" "$@"
 }
 
-echo "==> Installing minimal packages on remote (optional)..."
-remote "apt-get update && apt-get install -y openssh-server ca-certificates" >/dev/null
+remote "apt-get update && apt-get install -y borgbackup openssh-server ca-certificates"
+remote "id -u $BACKUP_USER >/dev/null 2>&1 || useradd -m -s /bin/bash $BACKUP_USER"
+remote "test \"\$(getent passwd $BACKUP_USER | cut -d: -f6)\" = '/home/$BACKUP_USER'" || die "Use a dedicated backup user"
+remote "test ! -e '$REPO_PATH' && install -d -m 700 -o $BACKUP_USER -g \$(id -gn $BACKUP_USER) '$REPO_PATH'" || die "Choose a new repo path"
+# Write the key without interpolating its comment into a shell command.
+remote "runuser -u $BACKUP_USER -- sh -c 'umask 077; cd /home/$BACKUP_USER && mkdir -p .ssh && cat >> .ssh/authorized_keys'" < "$PUBKEY"
 
-echo "==> Creating user ${BACKUP_USER} and repo path ${REPO_PATH}"
-remote "id -u ${BACKUP_USER} >/dev/null 2>&1 || useradd -m -s /bin/bash ${BACKUP_USER}"
-remote "mkdir -p '${REPO_PATH}' && chown -R ${BACKUP_USER}:${BACKUP_USER} '$(dirname "$REPO_PATH")'"
-
-echo "==> Authorizing SSH key for ${BACKUP_USER}"
-remote "install -d -m 700 -o ${BACKUP_USER} -g ${BACKUP_USER} /home/${BACKUP_USER}/.ssh"
-remote "bash -lc 'echo \"$PUB\" >> /home/${BACKUP_USER}/.ssh/authorized_keys && chown ${BACKUP_USER}:${BACKUP_USER} /home/${BACKUP_USER}/.ssh/authorized_keys && chmod 600 /home/${BACKUP_USER}/.ssh/authorized_keys'"
-
-echo "DONE."
-echo "Now add repo on runner, e.g.:"
-echo "  repoctl.sh add-ssh ${HOST} \"ssh://${BACKUP_USER}@${HOST}/./${REPO_PATH}\""
+echo "Now add the repo on the runner:"
+echo "  repoctl.sh add-ssh ${HOST} ssh://${BACKUP_USER}@${HOST}:${PORT}${REPO_PATH}"

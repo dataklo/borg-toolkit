@@ -1,7 +1,7 @@
 [Unit]
 Description=borg-toolkit weekly borg check
 Wants=network-online.target
-After=network-online.target
+After=network-online.target backup.service
 
 [Service]
 Type=oneshot

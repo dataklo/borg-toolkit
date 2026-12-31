@@ -1,0 +1,21 @@
+name: Backup and dashboard
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y borgbackup shellcheck
+      - run: shellcheck -S warning *.sh bin/*.sh lib/*.sh tests/*.sh
+      - run: for file in web/*.js; do node --check "$file"; done
+      - run: python3 -m unittest discover -s tests
+      - run: sudo bash tests/integration.sh
+      - run: sudo bash tests/parallel.sh
+      - run: sudo bash tests/sites.sh
+      - run: sudo bash tests/reliability.sh
+      - run: sudo bash tests/safeguards.sh

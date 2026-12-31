@@ -13,6 +13,7 @@ usage(){
   cat <<EOF
 Usage:
   sourcectl.sh list
+  sourcectl.sh add-local <name> <absolute-path>
   sourcectl.sh add <name> <//host/share> <mountpoint> [opts] [credfile]
   sourcectl.sh add-nfs <name> <host:/export/path> <mountpoint> [opts]
   sourcectl.sh update <name> key=value [key=value...]
@@ -34,6 +35,17 @@ case "$CMD" in
     ls -1 "$SOURCES_DIR" 2>/dev/null | sed 's/\.conf$//' || true
     ;;
 
+  add-local)
+    require_root
+    valid_name "${1:-}"
+    [[ "${2:-}" == /* ]] || die "Expected absolute path"
+    mkdir -p "$SOURCES_DIR"
+    cfg="$SOURCES_DIR/$1.conf"
+    [[ ! -e "$cfg" ]] || die "Source exists: $1"
+    write_fields "SOURCE_NAME=$1" TYPE=local "MOUNTPOINT=$2" > "$cfg"
+    echo "Added local source: $1"
+    ;;
+
   add)
     require_root
     NAME="${1:-}"; REMOTE="${2:-}"; MOUNTPOINT="${3:-}"; OPTS="${4:-${SMB_DEFAULT_OPTS:-vers=3.0,iocharset=utf8,ro}}"; CREDFILE="${5:-${CONFIG_DIR}/creds/${NAME}.cred}"
@@ -42,14 +54,7 @@ case "$CMD" in
     mkdir -p "$SOURCES_DIR"
     CFG="${SOURCES_DIR}/${NAME}.conf"
     [[ ! -f "$CFG" ]] || die "Source exists: $NAME"
-    cat >"$CFG" <<EOF
-SOURCE_NAME="$NAME"
-TYPE="smb"
-REMOTE="$REMOTE"
-MOUNTPOINT="$MOUNTPOINT"
-OPTIONS="$OPTS"
-CREDENTIALS="$CREDFILE"
-EOF
+    write_fields "SOURCE_NAME=$NAME" "TYPE=smb" "REMOTE=$REMOTE" "MOUNTPOINT=$MOUNTPOINT" "OPTIONS=$OPTS" "CREDENTIALS=$CREDFILE" >"$CFG"
     echo "Added source: $NAME"
     ;;
 
@@ -62,13 +67,7 @@ EOF
     mkdir -p "$SOURCES_DIR"
     CFG="${SOURCES_DIR}/${NAME}.conf"
     [[ ! -f "$CFG" ]] || die "Source exists: $NAME"
-    cat >"$CFG" <<EOF
-SOURCE_NAME="$NAME"
-TYPE="nfs"
-REMOTE="$REMOTE"
-MOUNTPOINT="$MOUNTPOINT"
-OPTIONS="$OPTS"
-EOF
+    write_fields "SOURCE_NAME=$NAME" "TYPE=nfs" "REMOTE=$REMOTE" "MOUNTPOINT=$MOUNTPOINT" "OPTIONS=$OPTS" >"$CFG"
     echo "Added NFS source: $NAME"
     ;;
   update)
@@ -79,18 +78,7 @@ EOF
     CFG="${SOURCES_DIR}/${NAME}.conf"
     [[ -f "$CFG" ]] || die "No such source: $NAME"
     [[ $# -gt 0 ]] || die "Provide key=value updates"
-    tmp="$(mktemp)"
-    cp "$CFG" "$tmp"
-    for kv in "$@"; do
-      key="${kv%%=*}"; val="${kv#*=}"
-      [[ "$key" != "$kv" ]] || die "Invalid update (need key=value): $kv"
-      if grep -qE "^${key}=" "$tmp"; then
-        sed -i "s|^${key}=.*|${key}=\"${val}\"|g" "$tmp"
-      else
-        echo "${key}=\"${val}\"" >>"$tmp"
-      fi
-    done
-    mv "$tmp" "$CFG"
+    update_fields "$CFG" "$@"
     echo "Updated source: $NAME"
     echo "Apply new mount now: ${SCRIPT_DIR}/mountctl.sh mount-source ${NAME}"
     ;;
@@ -104,6 +92,7 @@ EOF
     [[ -f "$CFG" ]] || die "No such source: $NAME"
     load_conf "$CFG"
 
+    [[ "$TYPE" == nfs || "$TYPE" == smb ]] || die "No mount required for local sources"
     if mountpoint -q "$MOUNTPOINT"; then
       umount "$MOUNTPOINT"
     fi
