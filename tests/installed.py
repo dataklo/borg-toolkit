@@ -10,6 +10,14 @@ import time
 if __name__ != "__main__" or sys.argv[1:] != ["--disposable-vm"]:
     raise SystemExit("Only run in a disposable VM")
 
+def report_failure(kind, error, trace):
+    import traceback
+    frames = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in traceback.extract_tb(trace))
+    print(f"::error::{kind.__name__} in {frames}", flush=True)
+    sys.__excepthook__(kind, error, trace)
+
+
+sys.excepthook = report_failure
 log = sys.stdin.read()
 code, = [line.split()[-1] for line in log.splitlines() if line.startswith("Einrichtungscode (")]
 root = Path("/opt/borg-toolkit")
