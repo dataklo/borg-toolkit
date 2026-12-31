@@ -1,18 +1,22 @@
 # Borg Toolkit auf einer frischen VM
 
-Am einfachsten auf Debian 12/13 oder Ubuntu 24.04 mit systemd, Borg 1.2–1.x und einem eigenen Admin-Zugang. Alle Schritte beginnen auf einem leeren System. Du brauchst weder die alte VM noch deren Konfiguration.
+Am einfachsten auf Debian 12/13 oder Ubuntu Server 26.04 LTS Minimal mit systemd, Borg 1.2–1.x und einem eigenen Admin-Zugang. Alle Schritte beginnen auf einem leeren System. Du brauchst weder die alte VM noch deren Konfiguration.
 
 ## 1. Toolkit installieren
 
-### Ubuntu Minimal mit dem Ein-Datei-Installer
+### Schnellstart mit Ubuntu 26.04 LTS
+
+Für eine kleine VM mit einem Backup-Job mindestens 1 vCPU, 2 GiB RAM und 20 GiB Systemplatte vorsehen. Speicher für Sicherungen und Restores kommt hinzu. Starte den [Installationsbefehl aus der README](../README.md#ubuntu-server-2604-lts-minimal-mit-einem-befehl-installieren). Er aktualisiert das System und lädt alle benötigten Dateien. Weiter mit [Webzugang einrichten](#webzugang-einrichten).
+
+### Alternative mit dem Ein-Datei-Installer
 
 Lade das Artefakt `borg-toolkit-ubuntu` aus dem [erfolgreichen Lauf für main](https://github.com/dataklo/borg-toolkit/actions/workflows/checks.yml?query=branch%3Amain) und entpacke es auf deinem Rechner. Kopiere die beiden Dateien auf die leere Ubuntu-VM. Dort genügt eine Zeile im Download-Verzeichnis.
 
 ```bash
-sha256sum --check borg-toolkit-ubuntu.run.sha256 && sudo bash ./borg-toolkit-ubuntu.run
+sha256sum --check borg-toolkit-ubuntu.run.sha256 && sudo bash -ec 'export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l; apt-get -o APT::Update::Error-Mode=any update; apt-get -y upgrade; apt-get -y install curl ca-certificates; bash ./borg-toolkit-ubuntu.run'
 ```
 
-Der Installer prüft zuerst die VM und das Paket. Er installiert die Abhängigkeiten und prüft anschließend die HTTPS-Verbindung. Weiter mit [Webzugang einrichten](#webzugang-einrichten).
+Nach dem Systemupgrade prüft der Installer die VM und das Paket. Er installiert die Abhängigkeiten und prüft anschließend die HTTPS-Verbindung. Weiter mit [Webzugang einrichten](#webzugang-einrichten).
 
 ### Alternative mit dem tar.gz-Paket
 
@@ -87,7 +91,7 @@ Borg dedupliziert automatisch innerhalb jedes Repositorys. Beginne mit **Standar
 - **Schutz & Tests → Automatischer Restore-Test**. Aktiviere eine Stichprobe beispielsweise alle sieben Tage. Für das Monatsarchiv bietet sich der vollständige Lesetest mit Stichprobe und Abstand 0 an. Dann wird das letzte erfolgreiche Archiv anhand seiner ID geprüft. Bei großen Medien das Dateilimit anpassen. Eine Stichprobe stellt eine nicht leere reguläre Datei auf der VM wieder her und vergleicht Größe und SHA-256. Sie wird anschließend automatisch entfernt.
 - **Systemcheck → Jetzt messen**. Prüfe jede Quelle und jedes Ziel. „Verbindung erkannt“ während laufender Jobs bestätigt nur den Zugriff auf den Speicher oder den SSH-Port. Sobald der Server frei ist, lässt sich die normale Borg-Prüfung erneut starten. Nutze **Restore testen** für eine sofortige Stichprobe.
 - **Einstellungen**. Das Intervall für die Endpunktprüfung beträgt zunächst 15 Minuten, die Toolkit-Versionsprüfung läuft täglich. Die automatische APT-Prüfung ist zunächst aus. Bei Bedarf die Werte ändern oder mit 0 abschalten. Für Meldungen E-Mail, Telegram oder ntfy einrichten. Fällt die ganze VM aus, braucht es zusätzlich eine externe Überwachung.
-- **Systemcheck → Nach Updates suchen**. Die Prüfung zeigt Versionsnummer und Git-Stand. Unter **Version auswählen** kannst du den neuesten oder einen früheren kompatiblen Stand installieren und nach einem Wechsel auch offline zur Vorversion zurückkehren. Für das private Repository muss root auf der VM Lesezugriff haben. Bei SSH einen eigenen nur lesenden Deploy Key und den verifizierten GitHub-Hostschlüssel für root einrichten und `TOOLKIT_GIT_SSH="1"` in `/etc/borg-toolkit/env` setzen. Mit `sudo /opt/borg-toolkit/update.sh --check` testen. Zum Aktualisieren das neue, geprüfte Paket in einen eigenen Ordner entpacken und nach einem Backup der Konfiguration in einem Wartungsfenster austauschen. Danach `sudo /opt/borg-toolkit/bin/install-units.sh` ausführen.
+- **Systemcheck → Nach Updates suchen**. Die Prüfung zeigt Versionsnummer und Git-Stand. Unter **Version auswählen** kannst du den neuesten oder einen früheren kompatiblen Stand installieren und nach einem Wechsel auch offline zur Vorversion zurückkehren. Die Verbindung lässt sich mit `sudo /opt/borg-toolkit/update.sh --check` testen.
 - **Systemcheck → Systemupdates → Pakete prüfen**. Wähle **Backup-Werkzeuge** für BorgBackup und die Programme des Toolkits oder **Gesamte VM** für ein reguläres APT-Upgrade. Die Paketlisten kommen von deinen APT-Quellen. Prüfe unter **Pakete ansehen** die Versionen und bestätige erst im Wartungsfenster. Andere Dienste können neu starten. Die VM selbst wird nicht automatisch neu gestartet. [Details zu Updates](../README.md#updates-in-200-rc3)
 
 ## 6. Konfiguration sichern

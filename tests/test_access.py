@@ -32,6 +32,10 @@ def issued_certificate():
             .not_valid_before(now-tls.timedelta(minutes=1)).not_valid_after(now+tls.timedelta(days=90)))
     ca = (base.subject_name(issuer).public_key(root.public_key()).serial_number(1)
           .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+          .add_extension(x509.KeyUsage(digital_signature=False, content_commitment=False,
+                                       key_encipherment=False, data_encipherment=False, key_agreement=False,
+                                       key_cert_sign=True, crl_sign=True, encipher_only=False, decipher_only=False),
+                         critical=True)
           .add_extension(x509.SubjectKeyIdentifier.from_public_key(root.public_key()), critical=False)
           .sign(root, hashes.SHA256()))
     key = ec.generate_private_key(ec.SECP256R1())

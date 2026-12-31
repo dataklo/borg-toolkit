@@ -19,7 +19,7 @@ if ((!verify)); then
   # shellcheck disable=SC1091
   source /etc/os-release
   [[ "$ID" == ubuntu ]] && dpkg --compare-versions "$VERSION_ID" ge 22.04 ||
-    fail "Ubuntu Server ab 22.04 mit Borg 1.x erforderlich. Empfohlen wird 24.04 LTS."
+    fail "Ubuntu Server ab 22.04 mit Borg 1.x erforderlich. Empfohlen wird 26.04 LTS."
   [[ -d /run/systemd/system ]] && systemctl show --property=Version >/dev/null ||
     fail "Eine gestartete Ubuntu-VM mit systemd ist erforderlich."
   for path in "$dest" /etc/borg-toolkit /var/lib/borg-toolkit /var/lib/borg-toolkit-web /usr/local/lib/borg-toolkit-web; do

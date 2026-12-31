@@ -279,7 +279,7 @@ function updatePanel() {
   const versions={current:"Version aktuell",available:"Neuere Version verfügbar",local:"Lokale Version voraus",unknown:"Versionsnummer nicht abrufbar"};
   return `<aside class="card"><h2>${icon("box")} Borg Toolkit ${esc(data.version)}</h2>
     <h3>${versions[update?.versionStatus]||status[update?.status]||"Noch nicht geprüft"}</h3>
-    ${update?.status==="error"?"<p>Git-Zugriff auf das private Repository und SSH-Schlüssel prüfen.</p>":""}
+    ${update?.status==="error"?"<p>Verbindung zu GitHub und Git-Konfiguration prüfen.</p>":""}
     ${update?.latest?`<p>Version auf GitHub · <b>${esc(update.latest)}</b></p>`:""}
     <small>${update?date(update.time)+" · ":""}${settings.updateDays===1?"Täglich":settings.updateDays?"Alle "+settings.updateDays+" Tage":"Nur manuell"}</small>
     ${update?.local?`<p>${status[update.status]}<br>Basis ${esc(update.local)} · GitHub ${esc(update.remote)}${update.modified?" · lokale Änderungen":""}</p>`:""}

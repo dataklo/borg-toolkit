@@ -1,29 +1,51 @@
 # Borg Toolkit
 
+## Ubuntu Server 26.04 LTS Minimal mit einem Befehl installieren
+
+Auf einer **frischen VM** als Benutzer mit `sudo` ausführen. Der Befehl aktualisiert die Paketlisten, führt `apt-get upgrade` aus, installiert curl, CA-Zertifikate und Git und lädt den aktuellen Stand von `main` über HTTPS. Danach startet die Installation mit Weboberfläche. Prüfe vorab, dass du dem heruntergeladenen Code vertraust. Er läuft als root.
+
+```bash
+sudo bash -ec 'test ! -e /opt/borg-toolkit && test ! -e /etc/borg-toolkit || { echo "Borg Toolkit bereits vorhanden"; exit 1; }; export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l; apt-get -o APT::Update::Error-Mode=any update; apt-get -y upgrade; apt-get -y install curl ca-certificates git; d=$(mktemp -d /tmp/borg.XXXXXXXX); trap "rm -rf -- $d" EXIT; cd "$d"; curl -qfsSL --retry 3 https://codeload.github.com/dataklo/borg-toolkit/tar.gz/refs/heads/main -o src.tar.gz; gzip -d src.tar.gz; git get-tar-commit-id <src.tar >REVISION; tar xf src.tar --strip-components=1 --no-same-owner; bash install-ubuntu.sh'
+```
+
+Für diesen Download muss `main` ohne Anmeldung erreichbar sein. Andernfalls verwende den [Ein-Datei-Installer](#alternative-mit-vorab-heruntergeladenem-installer). Als root kannst du das führende `sudo` weglassen. Alternativ [bootstrap-ubuntu.sh](bootstrap-ubuntu.sh) herunterladen und mit `sudo bash bootstrap-ubuntu.sh` starten. Der Installer verwendet `/opt/borg-toolkit`. Bei einem erforderlichen Neustart zeigt `/run/reboot-required` dies an. Ein Neustart erfolgt nicht automatisch.
+
+**Erste Anmeldung** – Einrichtungscode und SHA-256-Fingerabdruck aus der Ausgabe sichern. Öffne auf deinem Rechner mit deinem SSH-Zugang den Tunnel und lasse ihn offen.
+
+```bash
+ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
+```
+
+Öffne **https://127.0.0.1:8787**, vergleiche zuerst den Zertifikatsfingerabdruck und setze das Webpasswort. Sichere die separate Borg-Passphrase aus `/etc/borg-toolkit/env` außerhalb der VM. Die Timer bleiben bis zur Freigabe aus. [Weiter zur ersten Sicherung und Wiederherstellung](docs/NEUSTART.md#webzugang-einrichten).
+
+## Ressourcen der Backup-VM
+
+Planungswerte für Ubuntu Server 26.04 LTS Minimal auf x86-64 mit systemd. Der tatsächliche Bedarf hängt von Dateianzahl, Datenblöcken, Kompression und parallelen Zielen ab.
+
+| Ressource | Minimum für kleine Datenbestände und einen Lauf | Empfehlung für mehrere Ziele |
+|---|---|---|
+| CPU | 1 vCPU | 4 vCPU, zunächst zwei parallele Ziele |
+| RAM | 2 GiB | 8 GiB, bei sehr vielen Dateien mehr |
+| Systemplatte | 20 GiB, vor der Installation mindestens 8 GiB frei | 40–64 GiB SSD plus Platz für Borg-Caches |
+| Netzwerk | SSH-Zugang und ausgehender Zugriff auf Ubuntu-Paketquellen, GitHub und die Speicherziele | Für große Erstkopien möglichst Gigabit oder schneller |
+
+Die Systemplatte enthält **keinen eingeplanten Platz für lokale Repositories oder große Restores**. Kalkuliere dafür eigene Kapazität. Der Web-Restore schreibt nach `/var/lib/borg-toolkit/restores`. Vorab mindestens die unkomprimierte Größe der gewählten Dateien zusätzlich freihalten. Für große Datenbestände Cache, temporäre Dateien und Wiederherstellungen auf ausreichend großen Volumes einplanen. Bei knappen Ressourcen mit einem Job, Standard-Blockgröße und Zstd 3 oder LZ4 beginnen.
+
+## Funktionsumfang
+
 Verschlüsselte Backups mit Borg 1.x für einen Linux-Server. Das Toolkit sichert lokale Verzeichnisse und eingebundene SMB- oder NFS-Quellen auf ein oder mehrere Ziele. Es unterstützt lokale Borg-Repositories, SSH, SMB, NFS und experimentell rclone-Mounts. E-Mail, Telegram und ntfy sind optional.
 
 **[Neu aufsetzen und die erste Datei zurückholen](docs/NEUSTART.md)** · Anleitung für eine leere VM mit Beispiel für tägliche, wöchentliche und monatliche Ziele. Die Konfiguration eines alten Servers wird dafür nicht benötigt.
 
 **[Wartungsliste im Borg-Toolkit-Repo](maintenance/TODO.md)** · Die externe Ausfallüberwachung ist für einen späteren Schritt vorgesehen.
 
-## Ubuntu Minimal mit einem Skript installieren
+## Alternative mit vorab heruntergeladenem Installer
 
-Auf einer **frischen Ubuntu-Server-VM mit systemd** genügt die Datei `borg-toolkit-ubuntu.run`. Empfohlen wird **Ubuntu 24.04 LTS**. Das Skript enthält das Toolkit einschließlich Weboberfläche und erfordert auf der VM keinen GitHub-Zugang. Es lädt die Abhängigkeiten über APT und aktiviert bei fehlendem BorgBackup bei Bedarf Ubuntu Universe. Ein SSH-Zugang zur VM und Internet für APT werden vorausgesetzt.
-
-1. Lade im privaten Repository den [erfolgreichen Lauf für main](https://github.com/dataklo/borg-toolkit/actions/workflows/checks.yml?query=branch%3Amain) und dort das Artefakt **borg-toolkit-ubuntu** herunter. Entpacke das ZIP auf deinem Rechner. Übertrage `borg-toolkit-ubuntu.run` und `borg-toolkit-ubuntu.run.sha256` auf die VM.
-2. Führe im Verzeichnis der beiden Dateien diese Zeile aus.
+Das Artefakt **borg-toolkit-ubuntu** aus dem [erfolgreichen Lauf für main](https://github.com/dataklo/borg-toolkit/actions/workflows/checks.yml?query=branch%3Amain) entpacken und beide Dateien auf die leere VM kopieren. Diese Variante benötigt dort nur Internet für APT. Auch hier führt der Befehl vor der Installation ein Systemupgrade aus.
 
 ```bash
-sha256sum --check borg-toolkit-ubuntu.run.sha256 && sudo bash ./borg-toolkit-ubuntu.run
+sha256sum --check borg-toolkit-ubuntu.run.sha256 && sudo bash -ec 'export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l; apt-get -o APT::Update::Error-Mode=any update; apt-get -y upgrade; apt-get -y install curl ca-certificates; bash ./borg-toolkit-ubuntu.run'
 ```
-
-3. Notiere einmaligen Einrichtungscode und SHA-256-Fingerabdruck. Öffne auf deinem Rechner den Tunnel mit deinem SSH-Zugang.
-
-```bash
-ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 admin@backup-server
-```
-
-4. Öffne **https://127.0.0.1:8787** und vergleiche zuerst den Zertifikatsfingerabdruck. Lege das Webpasswort fest und behalte das automatisch erzeugte Zertifikat oder lade ein eigenes hoch. Folge der [Anleitung bis zum ersten getesteten Restore](docs/NEUSTART.md).
 
 Der Installer prüft das Paket, schützt bestehende Installationsverzeichnisse und gleichnamige systemd-Units, installiert nach `/opt/borg-toolkit` und prüft den HTTPS-Zugriff. Die Sicherungstimer bleiben zunächst aus. Bei einem abgebrochenen Lauf nach dem Kopieren zuerst den Fehler beheben und dann aus `/opt/borg-toolkit` mit `sudo ./install.sh --web` fortfahren. Ohne Änderungen an der VM lässt sich die eingebettete Prüfsumme über `bash ./borg-toolkit-ubuntu.run --verify` prüfen.
 
@@ -44,7 +66,7 @@ Die VM speichert die SMTP-Konfiguration einschließlich Passwort unter `/etc/bor
 
 ## Version auswählen und zurückwechseln ab RC5
 
-Unter **Systemcheck → Borg Toolkit → Nach Updates suchen** prüfst du den privaten GitHub-Hauptzweig. Unter **Version auswählen** wählst du den neuesten Stand oder eine bestimmte frühere Revision anhand von Version, Datum und Git-Kürzel. Die Auswahl zeigt kompatible Stände mit Web-Updater unter den letzten 30 Hauptzweig-Commits. RC4 und ältere Versionen haben keinen Web-Updater und sind ausgeschlossen. Gibt es keinen anderen kompatiblen Stand, erscheint nur die Prüfung.
+Unter **Systemcheck → Borg Toolkit → Nach Updates suchen** prüfst du den GitHub-Hauptzweig. Unter **Version auswählen** wählst du den neuesten Stand oder eine bestimmte frühere Revision anhand von Version, Datum und Git-Kürzel. Die Auswahl zeigt kompatible Stände mit Web-Updater unter den letzten 30 Hauptzweig-Commits. RC4 und ältere Versionen haben keinen Web-Updater und sind ausgeschlossen. Gibt es keinen anderen kompatiblen Stand, erscheint nur die Prüfung.
 
 1. Sichere vorab die Konfiguration. Prüfe den Zielstand und bestätige mit Webpasswort und Häkchen. Der Dienst akzeptiert eine GitHub-Auswahl für eine Stunde und prüft erneut, ob sich `main` verändert hat. Eine Installation erfolgt nur auf deinen Auftrag. Du kannst beliebig lange beim gewählten Stand bleiben.
 2. Während des Wechsels sind Backups gesperrt. Der Webdienst startet neu. Melde dich anschließend erneut an und prüfe den Auftragsstatus. Bei fehlgeschlagener Aktivierung versucht der Dienst automatisch, die bisherige Fassung wieder zu starten.
@@ -76,7 +98,7 @@ Im Standortdialog lässt sich der automatische Test aktivieren. Voreingestellt i
 
 **Borg Toolkit** prüft unter **Systemcheck → Nach Updates suchen** die Version in `web/VERSION` und den Git-Stand auf `main`. Ein Git-Checkout verwendet seinen HEAD, eine Paketinstallation die beigefügte `REVISION`. Die Versionsprüfung unterscheidet Vorabversionen wie `rc.3` und `rc.10` und erkennt eine spätere stabile Version. Sie verwendet ein temporäres Git-Repository und führt keinen heruntergeladenen Code aus. Unter **Einstellungen** ist eine tägliche Prüfung voreingestellt. 0 schaltet sie aus.
 
-**Zugriff auf das private Repository** benötigt der Dienst als root auf der Backup-VM. Bei HTTPS muss Git bereits ohne Rückfrage authentifiziert sein. Für SSH empfiehlt sich ein eigener Deploy Key mit reinem Lesezugriff für `dataklo/borg-toolkit`. Hinterlege den privaten Schlüssel in der SSH-Konfiguration von root für `github.com`, prüfe den Hostschlüssel anhand der von GitHub veröffentlichten Fingerabdrücke und speichere ihn in `known_hosts`. Bei Archivinstallationen `TOOLKIT_GIT_SSH="1"` in `/etc/borg-toolkit/env` setzen. Ein Checkout mit `git@github.com:dataklo/borg-toolkit.git` verwendet SSH automatisch. Bei einem Fehler mit `sudo /opt/borg-toolkit/update.sh --check` prüfen. Die [Kommandozeile](#8-updates-einspielen) bleibt verfügbar.
+Die Versionsprüfung verwendet standardmäßig HTTPS. Bei einem Fehler mit `sudo /opt/borg-toolkit/update.sh --check` prüfen. Die [Kommandozeile](#8-updates-einspielen) bleibt verfügbar.
 
 **BorgBackup und weitere Systempakete** bezieht der Server aus den APT-Quellen der VM. Das Dashboard zeigt die installierte BorgBackup-Paketversion und die von APT angebotene Version. Selbst installierte Programme außerhalb von APT sind von den Paketupdates ausgenommen.
 
@@ -218,7 +240,7 @@ Ein Webprofil kann die Bereinigung mit **Löschschutz** aussetzen. Für neue Zie
 ## Voraussetzungen (Runner)
 
 - Debian/Ubuntu (empfohlen)
-- BorgBackup 1.2 bis 1.x, Bash ab 5.1, Python ab 3.9 und systemd (z. B. Debian 12/13 oder Ubuntu 24.04)
+- BorgBackup 1.2 bis 1.x, Bash ab 5.1, Python ab 3.9 und systemd (z. B. Debian 12/13 oder Ubuntu 24.04 und 26.04 LTS)
 - rclone (nur für S3-Repos)
 - cifs-utils (für SMB-Mounts)
 - nfs-common (für NFS-Mounts)

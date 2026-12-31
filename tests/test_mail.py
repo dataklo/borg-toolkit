@@ -41,7 +41,7 @@ def receive(listener, context, starttls):
         conn.sendall(b"250-localhost\r\n250 AUTH PLAIN\r\n")
         assert stream.readline().startswith(b"AUTH PLAIN ")
         conn.sendall(b"235 OK\r\n")
-        assert stream.readline().startswith(b"mail FROM:")
+        assert stream.readline().lower().startswith(b"mail from:")
         conn.sendall(b"250 OK\r\n")
         recipients = []
         for _ in range(2):
