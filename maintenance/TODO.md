@@ -18,7 +18,11 @@
 
 ## Offen nach RC21
 
-- [ ] **rsync.net** Im Einrichtungsdialog die SSH-Schlüsselanzeige und den manuellen Kopierschritt überspringen. Ein maskiertes Feld für das rsync.net-Kontopasswort zur Einrichtung ergänzen. Von Webpasswort und Borg-Passphrase trennen. Hostschlüssel vor der Übertragung prüfen. Einmalpasswort weder protokollieren noch speichern. Unbeaufsichtigte Folgezugriffe testen und Hilfe aktualisieren.
+- [ ] **rsync.net automatisch einrichten**
+  1. Beim Anlegen Benutzername und maskiertes rsync.net-Kontopasswort abfragen. Webpasswort und Borg-Passphrase getrennt halten.
+  2. SSH-Hostschlüssel vor der Anmeldung prüfen. Das Kontopasswort nur zur Einrichtung verwenden, weder speichern noch protokollieren.
+  3. Pro Standort ein Schlüsselpaar erzeugen oder das vorhandene wiederverwenden. Nur den öffentlichen Schlüssel automatisch auf dem rsync.net-Server hinterlegen, ohne Anzeige oder manuelles Kopieren. Bestehende Einträge erhalten und Duplikate vermeiden. Der private Schlüssel bleibt auf der VM.
+  4. In einer neuen Verbindung die Anmeldung ausschließlich per Schlüssel testen. Erst bei Erfolg freigeben. Bei gesperrter Passwortanmeldung oder fehlendem Schreibrecht für `.ssh` konkrete Hinweise geben. Unbeaufsichtigte Folgezugriffe testen und Hilfe aktualisieren.
 - [ ] **Append-only** Zusätzlich zu `borg init --append-only` beim Anlegen serverseitig durchsetzen, dass der Backup-Zugang bestehende Daten nicht endgültig löschen kann. Je Anbieter auch direkte Dateizugriffe berücksichtigen und Verwaltungsrechte getrennt halten. Falls nicht nachweisbar, keine Freigabe als löschgeschütztes Ziel. An einem Wegwerf-Repository Löschversuche und Wiederherstellung älterer Stände testen.
 - [ ] **Kompression** Im Zeitplan und in der Hilfe erklären, dass eine Änderung beim nächsten Lauf für neu gespeicherte Blöcke gilt. Bestehende Archive und wiederverwendete Blöcke bleiben unverändert.
 
