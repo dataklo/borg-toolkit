@@ -193,7 +193,7 @@ Unter **Standorte → Standort anlegen → Zieltyp → SSH / Borg-Host** erschei
 
 ### rsync.net mit Borg ab RC20
 
-**Webeinrichtung ab RC22** erfordert auf älteren VMs einmalig `sudo apt-get update && sudo apt-get install -y python3-paramiko`. Die Web-Neuinstallation bringt das Paket mit. Bei aktivierter Webfreigabe nach dem Speichern das Kontopasswort und den unabhängig bestätigten SHA256-Hostfingerabdruck eingeben. **Vorhandene Schlüssel prüfen** liest die Fingerabdrücke. **Repository erstellen** fügt den öffentlichen Schlüssel bei Bedarf per SFTP hinzu und prüft eine neue Verbindung ausschließlich mit Schlüssel. Das Kontopasswort wird weder im Profil noch im Notfallarchiv gespeichert. Bestehende automatische Backups benötigen kein Kontopasswort.
+**Webeinrichtung ab RC22** installiert `python3-paramiko` bei der Webinstallation und beim Toolkit-Update mit. Bei fehlenden Paketlisten vorher `sudo apt-get update` ausführen. Bei aktivierter Webfreigabe nach dem Speichern das Kontopasswort und den unabhängig bestätigten SHA256-Hostfingerabdruck eingeben. **Vorhandene Schlüssel prüfen** liest die Fingerabdrücke. **Repository erstellen** fügt den öffentlichen Schlüssel bei Bedarf per SFTP hinzu und prüft eine neue Verbindung ausschließlich mit Schlüssel. Das Kontopasswort wird weder im Profil noch im Notfallarchiv gespeichert. Bestehende automatische Backups benötigen kein Kontopasswort.
 
 [Empfohlene Schlüsselrechte bei rsync.net](docs/HILFE.md#rsyncnet) für Dateisystem, SSH-Verzeichnis und Passwortanmeldung.
 

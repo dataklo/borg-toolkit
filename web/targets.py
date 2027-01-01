@@ -1,5 +1,6 @@
 """Target profiles are data, never shell commands or arbitrary Borg options."""
 import calendar
+from urllib.parse import urlsplit
 from datetime import datetime, timedelta
 import hashlib
 import json
@@ -38,6 +39,13 @@ ADDRESSES = {
 def require(test, msg):
     if not test:
         raise ValueError(msg)
+
+
+def rsync_endpoint(address):
+    url = urlsplit(address)
+    if not url.hostname or not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]*\.)+rsync\.net", url.hostname):
+        raise ValueError("rsync.net-Host prüfen.")
+    return url.hostname, url.port or 22, url.username
 
 
 def valid_name(value):

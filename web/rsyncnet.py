@@ -3,18 +3,11 @@ import base64
 import hashlib
 import re
 import socket
-from urllib.parse import urlsplit
+from targets import rsync_endpoint
 
 
 class EnrollmentError(ValueError):
     pass
-
-
-def endpoint(address):
-    url = urlsplit(address)
-    if not url.hostname or not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]*\.)+rsync\.net", url.hostname):
-        raise ValueError("rsync.net-Host prüfen.")
-    return url.hostname, url.port or 22, url.username
 
 
 def fingerprint(raw):
@@ -66,7 +59,7 @@ def enroll(address, keyfile, credentials):
         import paramiko
     except ImportError:
         raise EnrollmentError("Auf der VM sudo apt install python3-paramiko ausführen.") from None
-    host, port, user = endpoint(address)
+    host, port, user = rsync_endpoint(address)
     pin = keyfile.with_name(keyfile.name + ".known_hosts")
     phase = "SSH-Verbindung prüfen."
     try:

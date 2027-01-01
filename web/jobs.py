@@ -2,7 +2,6 @@
 import json
 import re
 import targets
-import rsyncnet
 import mail_alerts
 
 SOCKET = "/run/borg-toolkit-runner.sock"
@@ -60,7 +59,7 @@ def setup_job(request):
     targets.validate({name: dict(targets.DEFAULT, kind=kind, address=request["address"],
                                  append=request.get("append", False))})
     if "rsync" in request:
-        rsyncnet.endpoint(request["address"])
+        targets.rsync_endpoint(request["address"])
     return action, name, "", ""
 
 
