@@ -268,6 +268,7 @@ function preferencesForm() {
   const numeric = (key,title,hint,max,suffix)=>`<div class="field"><label for="${key}">${title}<small>${hint}</small></label>
     <div><input id="${key}" type="number" min="${key==="hours"?1:0}" max="${max}" step="1" value="${previous[key]??""}" placeholder="${data.defaults[key]??0}"> ${suffix}</div></div>`;
   return `<form id="form" class="card">
+    <div class="field"><b>Danger · Standort entfernen</b><button type="button" class="outline" id="danger">Mit Passwort öffnen</button></div>
     <div class="field"><label for="theme">Darstellung<small>Gilt sofort für diesen Browser, auch bei der Anmeldung.</small></label>
       <select id="theme"><option value="auto">Wie im System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></div>
     ${jobSelector()}
@@ -369,6 +370,7 @@ function render() {
   $("content").className=["history","sites","storage"].includes(page)?"":"layout";
   if (page==="settings") {
     $("content").innerHTML=preferencesForm();
+    $("danger").onclick=danger;
     $("theme").value=appearance.mode;
     $("theme").onchange=event=>appearance.set(event.target.value);
     $("fullExport").onclick=()=>recoveryDialog(false);

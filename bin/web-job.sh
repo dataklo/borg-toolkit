@@ -18,6 +18,7 @@ case "$action" in
     exec python3 -B web/toolkit.py "$arch" "$path" ;;
   packages) exec python3 web/packages.py packages ;;
   applyPackages) exec python3 web/packages.py applyPackages "$arch" "$path" ;;
+  external|integrity) exec bin/supervise.sh "$action" "$name" "$arch" ;;
   monitor|updates|safetest) exec bin/supervise.sh "$action" "$name" ;;
   enable|disable)
     systemctl "$action" --now backup.timer healthcheck.timer capacity-forecast.timer borg-supervise.timer

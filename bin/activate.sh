@@ -11,7 +11,11 @@ valid_name "$name"
 [[ -n "${BORG_PASSPHRASE:-}" && "$BORG_PASSPHRASE" != change-me-to-a-strong-passphrase ]] ||
   die "Zuerst eine eigene BORG_PASSPHRASE in $CONFIG_DIR/env hinterlegen und offline sichern."
 mkdir -p "$CONFIG_DIR/repos.d" "$STATE_DIR"
-exec 9>>"$STATE_DIR/backup.lock"
+if [[ -n "${WEB_EXPECT_BINDING:-}" && ! -e "$CONFIG_DIR/repos.d/$name.conf" ]]; then
+  exec 9>>"$STATE_DIR/new-target.lock"
+else
+  exec 9>>"$STATE_DIR/backup.lock"
+fi
 flock -n 9 || die "Sicherung oder Wartung läuft. Später erneut versuchen."
 spec="$(python3 web/state.py activate "$name")"
 mapfile -t values <<< "$spec"

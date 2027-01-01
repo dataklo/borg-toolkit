@@ -123,8 +123,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.asset(("access.html", "text/html"))
         if not logged_in:
             return self.reply(401, {})
-        if self.path == "/api/job":
-            self.reply(200, state.read_job())
+        if self.path in ("/api/job", "/api/setup-job"):
+            self.reply(200, state.read_job(self.path == "/api/setup-job"))
         elif self.path == "/api/export":
             try:
                 self.reply(200, {"format": FORMAT, "settings": state.preferences()})
@@ -165,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {})
         if not entry and self.path not in ("/api/settings", "/api/sites", "/api/import", "/api/action",
                                            "/api/recovery-download", "/api/recovery-upload",
-                                           "/api/logout", "/api/password", "/api/certificate",
+                                           "/api/danger", "/api/logout", "/api/password", "/api/certificate",
                                            "/api/register", "/api/saveKey", "/api/removeKey"):
             return self.reply(404, {})
         try:
@@ -185,6 +185,12 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(token, dict):
                     return self.reply(200, token)
                 return self.reply(200, {"ok": True}, cookie=token)
+            if self.path == "/api/danger":
+                with access.lock:
+                    if session not in access.sessions:
+                        raise security.Rejected
+                    access.verify(request.get("current"))
+                return self.reply(200, {"ok": True})
             if self.path == "/api/logout":
                 access.logout(session)
                 return self.reply(200, {}, cookie="")

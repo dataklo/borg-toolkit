@@ -72,8 +72,7 @@ def main():
     os.umask(0o077)
     state.STATE.mkdir(parents=True, exist_ok=True)
     # The systemd instance handles one request and exits after the job.
-    lock = (state.STATE / "web-job.lock").open("a")
-    os.fchmod(lock.fileno(), 0o644)
+    job_file = state.JOB
     try:
         if sys.stdin.isatty():
             raise ValueError("Nur über lokalen Dienst.")
@@ -83,8 +82,23 @@ def main():
         request = json.loads(raw)
         arguments = jobs.validate(request)
         action, name, _, _ = arguments
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if action not in ("enable", "disable", "updates", "monitor", "mailSave", "mailTest"):
+        adding = action in ("sourceAdd", "targetAdd", "sshKey")
+        lock = (state.STATE / "web-job.lock").open("a")
+        os.fchmod(lock.fileno(), 0o644)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            current = state.read_job()
+            if not adding or current.get("action") != "backup" or current.get("status") != "running":
+                raise
+            job_file = state.STATE/"setup-job.json"
+        if action != "backup":
+            setup = (state.STATE/"setup-job.lock").open("a")
+            os.fchmod(setup.fileno(), 0o644)
+            fcntl.flock(setup, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if adding and action == "targetAdd" and (state.CONFIG/"repos.d"/(name+".conf")).exists():
+                adding = False
+        if not adding and action not in ("enable", "disable", "updates", "monitor", "mailSave", "mailTest"):
             with (state.STATE / "backup.lock").open("a") as backup:
                 os.fchmod(backup.fileno(), 0o644)
                 fcntl.flock(backup, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -107,7 +121,9 @@ def main():
     except (ValueError, RuntimeError, OSError):
         return reply({"error": "Ungültiger Auftrag oder fehlende Freigabe."})
     job = dict(action=action, name=name, id=uuid.uuid4().hex, status="running", start=int(time.time()))
-    state.atomic(state.JOB, job, 0o644)
+    state.atomic(job_file, job, 0o644)
+    if job_file != state.JOB:
+        job["setup"] = True
     try:
         reply(job)
         if action == "mailSave":
@@ -128,6 +144,8 @@ def main():
     except Exception as error:
         print("Job failed:", error, file=sys.stderr)
         job["status"] = "error"
+        if isinstance(error, provision.Invalid):
+            job["message"] = str(error)
         if action in ("restore", "dryrun", "doctor", "applyPackages", "installToolkit", "targetAdd", "targetRemove", "sourceAdd"):
             try:
                 subprocess.run([sys.executable, "-B", str(SCRIPT.parent.parent/"web/mail_alerts.py")],
@@ -137,7 +155,7 @@ def main():
                 print("E-Mail-Versand fehlgeschlagen.", file=sys.stderr)
     finally:
         job["end"] = int(time.time())
-        state.atomic(state.JOB, job, 0o644)
+        state.atomic(job_file, job, 0o644)
 
 
 if __name__ == "__main__":

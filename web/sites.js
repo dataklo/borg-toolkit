@@ -12,7 +12,7 @@ const addresses = {
 };
 const defaultSite = {kind:"local", address:"", location:"", offsite:false, append:false, enabled:true,
   cadence:"daily", day:1, at:"02:30", compression:"", chunks:"standard", keep:0, upload:0, sources:[], capacity:0, retries:3, delay:5,
-  overlap:"queue",checkpoint:5,monitor:true,protect:false,restoreTest:"off",testDays:7,sampleMiB:64,
+  overlap:"queue",checkpoint:5,monitor:true,protect:false,externalDays:0,integrityDays:0,restoreTest:"off",testDays:7,sampleMiB:64,
   days:[],excludes:[],minFiles:1,maxDrop:50,maxSizeDrop:0,keepDaily:0,keepWeekly:0,keepMonthly:0,keepYearly:0};
 const retention={keep:"Letzte",keepDaily:"Täglich",keepWeekly:"Wöchentlich",keepMonthly:"Monatlich",keepYearly:"Jährlich"};
 function retentionSummary(site) {
@@ -71,7 +71,7 @@ function siteBox(name) {
     </div>
     <div class="site-actions">
       <button class="link" data-edit="${esc(name)}">${icon("settings")} Bearbeiten</button>
-      ${draft && !Object.hasOwn(data.inventory||{},name)?`<button data-discard="${esc(name)}">Entwurf löschen</button>`:`<button data-remove-site="${esc(name)}">Standort entfernen</button><button data-clone="${esc(name)}">${icon("copy")} Duplizieren</button>`}
+      ${draft && !Object.hasOwn(data.inventory||{},name)?`<button data-discard="${esc(name)}">Entwurf löschen</button>`:`<button data-clone="${esc(name)}">${icon("copy")} Duplizieren</button>`}
     </div>
   </article>`;
 }
@@ -122,7 +122,7 @@ function sitesPage() {
     await submitSites("/api/sites",{settings:updated});
   });
   $("content").querySelectorAll("[data-activate]").forEach(b=>b.onclick=()=>activateSite(b.dataset.activate));
-  $("content").querySelectorAll("[data-remove-site]").forEach(b=>b.onclick=()=>removeSite(b.dataset.removeSite));
+
   $("sourceHelp").onclick=sourceHelp;
   $("fullExport").onclick=()=>recoveryDialog(false);
   $("export").onclick=exportSites;
@@ -142,6 +142,24 @@ function siteError(message) {
   $("siteError").textContent=message;
   $("siteError").hidden=false;
   $("siteError").scrollIntoView({block:"nearest"});
+}
+function danger() {
+  openEditor("Danger · Verwaltung entsperren",`<form id="unlock" class="edit-section">
+    ${confirmPassword}<button class="primary">Entsperren</button></form>`);
+  $("unlock").onsubmit=async event=>{
+    event.preventDefault();
+    const form=event.target;
+    try {
+      const response=await fetch("/api/danger",{method:"POST",headers:{"X-Borg-Toolkit":"1","Content-Type":"application/json"},
+        body:JSON.stringify({current:$("approvePassword").value})});
+      if (!form.isConnected || !$("editor").open) return;
+      if (!response.ok) return siteError((await response.json()).error||"Zugang prüfen.");
+      const names=Object.keys(data.inventory||{});
+      openEditor("Danger · Standorte",`<div class="edit-section">${names.map(n=>
+        `<button class="outline" data-remove-site="${esc(n)}">${esc(n)} entfernen</button>`).join("")||"Keine freigegebenen Standorte."}</div>`);
+      for(const b of $("editor").querySelectorAll("[data-remove-site]")) b.onclick=()=>removeSite(b.dataset.removeSite);
+    } catch {siteError("Verbindung prüfen.");}
+  };
 }
 function removeSite(name) {
   openEditor("Standort entfernen",`<form id="removeSiteForm" class="edit-section">
@@ -326,6 +344,12 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       <small>Beispiel mit 50 % Rückgang und zuletzt 1.000 Dateien. Bei 500 oder weniger Dateien zählt der Lauf als Fehler. Das neue Archiv bleibt erhalten und die Bereinigung entfällt.</small>
       <h3>Überwachung und Wiederherstellung</h3>
       <label class="tick"><input type="checkbox" id="monitor" ${s.monitor?"checked":""}> Erreichbarkeit regelmäßig prüfen</label>
+      <h3>Zusätzliche Prüfungen</h3>
+      <div class="edit-row">
+        <label>Externer Restore alle X Tage<input id="externalDays" type="number" min="0" max="365" required value="${s.externalDays}"></label>
+        <label>Borg-Datenprüfung alle X Tage<input id="integrityDays" type="number" min="0" max="365" required value="${s.integrityDays}"></label>
+      </div>
+      <small>0 deaktiviert die jeweilige Prüfung. Empfehlung 30 und 90 Tage. Für den externen Test zuerst die Freigabe auf dem Server einrichten. Während der Prüfung warten Backups.</small>
       <label>Automatischer Restore-Test<select id="restoreTest">${options({off:"Aus",sample:"Eine Datei wiederherstellen und prüfen",full:"Ganzes Archiv probelesen und eine Datei prüfen"},s.restoreTest)}</select></label>
       <div class="edit-row" id="testOptions">
         <label>Abstand in Tagen<input id="testDays" type="number" min="0" max="90" value="${s.testDays}" required></label>
@@ -480,6 +504,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       offsite:$("offsite").checked,append:$("append").checked,enabled:$("enabled").checked,
       cadence:$("cadence").value,day:Number($("day").value),at:$("cadence").value==="hourly"?"00:"+$("minute").value:$("at").value,compression:$("level").value,
       protect:$("protect").checked,monitor:$("monitor").checked,overlap:$("overlap").value,
+      externalDays:Number($("externalDays").value),integrityDays:Number($("integrityDays").value),
       checkpoint:Number($("checkpoint").value),restoreTest:$("restoreTest").value,
       testDays:Number($("testDays").value),sampleMiB:Number($("sampleMiB").value),
       capacity:Number($("capacity").value), retries:Number($("retries").value), delay:Number($("delay").value),

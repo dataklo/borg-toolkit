@@ -110,6 +110,7 @@ shopt -s nullglob
 [[ -z "$requested" || "$mode" == manual ]] || die "--repo and --scheduled cannot be combined"
 work="$(mktemp -d "$STATE_DIR/.backup.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
+source_configs=("$CONFIG_DIR"/sources.d/*.conf)
 sync_dashboard
 python3 "$SCRIPT_DIR/web/state.py" recover
 load_preferences
@@ -222,7 +223,7 @@ notify_send "▶️ Borg Backup started on $HOST: $ARCHIVE"
 # Resolve only sources used by the selected jobs. Mount each source once.
 step=sources
 all_sources=()
-for cfg in "$CONFIG_DIR"/sources.d/*.conf; do
+for cfg in "${source_configs[@]}"; do
   src_name="$(basename "$cfg" .conf)"
   valid_name "$src_name"
   all_sources+=("$src_name")
@@ -240,7 +241,15 @@ for name in "${names[@]}"; do
     source_paths[$source_id]=""
     if timeout --kill-after=15s 150s "$SCRIPT_DIR/bin/mountctl.sh" mount-source "$source_id"; then
       load_conf "$CONFIG_DIR/sources.d/$source_id.conf"
-      source_paths[$source_id]="${MOUNTPOINT:-}"
+      if timeout -k 5 90 python3 "$SCRIPT_DIR/web/sourcecheck.py" "$MOUNTPOINT"; then
+        source_paths[$source_id]="$MOUNTPOINT"
+      else
+        rc=$?
+        # Existing empty sources still pass through the archive size guards.
+        if [[ $rc == 3 ]] && python3 -c 'import json,sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1])).get("lastGood",{}))' "$STATE_DIR/dashboard.json" "$name"; then
+          source_paths[$source_id]="$MOUNTPOINT"
+        fi
+      fi
     fi
   done
 done

@@ -6,7 +6,7 @@ import mail_alerts
 
 SOCKET = "/run/borg-toolkit-runner.sock"
 ACTIONS = {"backup", "archives", "browse", "search", "restore", "dryrun", "capacity", "doctor",
-           "verify", "smoke", "updates", "monitor", "safetest", "enable", "disable"}
+           "external", "integrity", "verify", "smoke", "updates", "monitor", "safetest", "enable", "disable"}
 PROVISION = ("sourceAdd", "targetAdd", "targetRemove", "sshKey")
 ARCHIVE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:.+-]{0,240}")
 
@@ -96,12 +96,14 @@ def validate(request):
     path = request.get("path", "")
     if action not in ACTIONS:
         raise ValueError("Unbekannter Auftrag.")
-    if action in ("archives", "browse", "search", "restore", "dryrun", "safetest") or action == "backup" and name:
+    if action in ("archives", "browse", "search", "restore", "dryrun", "safetest", "external", "integrity") or action == "backup" and name:
         if not targets.valid_name(name):
             raise ValueError("Ziel prüfen.")
     elif name:
         raise ValueError("Ziel nicht erlaubt.")
-    if action in ("browse", "search", "restore", "dryrun"):
+    if action == "external" and (path or ".checkpoint" in archive):
+        raise ValueError("Vollständiges Archiv wählen.")
+    if action in ("browse", "search", "restore", "dryrun", "external"):
         if not ARCHIVE.fullmatch(archive) or "::" in archive or (path and not safe_path(path)):
             raise ValueError("Archiv oder Pfad prüfen.")
         if action == "search" and not 1 <= len(path.strip()) <= 160:

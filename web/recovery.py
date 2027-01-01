@@ -36,7 +36,7 @@ def systemctl(action, unit):
 def locked():
     state.STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ExitStack() as stack:
-        for name in ("web-job", "backup", "supervise"):
+        for name in ("web-job", "setup-job", "backup", "supervise"):
             lock = stack.enter_context((state.STATE/(name+".lock")).open("a"))
             os.fchmod(lock.fileno(), 0o644)
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

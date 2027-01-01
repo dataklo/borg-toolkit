@@ -39,7 +39,7 @@ def serve():
 threading.Thread(target=serve, daemon=True).start()
 
 
-def call(action, **args):
+def call(action, expect="ok", **args):
     conn = http.client.HTTPSConnection(host, timeout=10, context=context)
     headers = {"Cookie": auth, "Content-Type": "application/json",
                "Origin": "https://" + host, "X-Borg-Toolkit": "1"}
@@ -51,7 +51,7 @@ def call(action, **args):
         time.sleep(0.1)
         result = state.read_job()
         if job["id"] == result["id"] and result["status"] != "running":
-            assert result["status"] == "ok", result
+            assert result["status"] == expect, result
             return result
     raise AssertionError("Timeout " + action)
 
@@ -67,7 +67,10 @@ def first_backup():
     flag.chmod(0o666)
     assert web_client.post(host, context, endpoint, dict(source, current=password), auth)[0] == 409
     flag.chmod(0o600)
-    call(**source, current=password)
+    import fcntl
+    with (state.STATE/"backup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        call(**source, current=password)
     assert state.snapshot()["webSetup"] and "first" in state.snapshot()["sources"]
     dest = dict(kind="local", address=str(home/"new-repository"), append=False)
     remote = dict(kind="ssh", address="ssh://user@host.invalid/./test", append=True)
@@ -78,22 +81,32 @@ def first_backup():
     assert web_client.post(host, context, "/api/sites", dict(previous=prefs, settings=updated), auth)[0] == 200
     mismatch = dict(dest, action="targetAdd", name="fresh", current=password, append=True)
     assert web_client.post(host, context, endpoint, mismatch, auth)[0] == 409
-    call("targetAdd", name="fresh", current=password, **dest)
+    with (state.STATE/"backup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        call("targetAdd", name="fresh", current=password, **dest)
     assert state.snapshot()["targets"]["fresh"]["ready"]
     assert (state.STATE/"keys/fresh.key").is_file()
     call("backup", name="fresh")
     archive, = call("archives", name="fresh")["archives"]
+    call("integrity", name="fresh")
+    assert state.read_status()["integrity"]["fresh"][-1]["status"] == "ok"
+    call("external", name="fresh", archive=archive, expect="error")
+    assert state.read_status()["external"]["fresh"][-1]["status"] == "error"
     report = str(home/"text/report").lstrip("/")
     restored = call("restore", name="fresh", archive=archive, path=report)
     assert (Path(restored["destination"])/report).read_text().strip() == "report"
     public = call("sshKey", name="remote.one", current=password, **remote)["publicKey"]
     assert public.startswith("ssh-ed25519 ") and "publicKey" not in state.snapshot()["job"]
-    # Save the source without trying to contact an external share.
+    empty = home/"empty"
+    empty.mkdir()
+    failed = call("sourceAdd", kind="local", name="empty", address=str(empty), current=password, expect="error")
+    assert "leer" in failed["message"] and not (state.CONFIG/"sources.d/empty.conf").exists()
+    # Invalid remote must never be published.
     secret = secrets.token_urlsafe(27)
-    call("sourceAdd", kind="smb", name="nas", address="//host.invalid/Test Daten",
+    call("sourceAdd", kind="smb", name="nas", address="//host.invalid/Test Daten", expect="error",
          current=password, smb=dict(user="backup", domain="", password=secret))
     cred = state.CONFIG/"creds/nas.cred"
-    assert secret in cred.read_text() and cred.stat().st_mode & 0o777 == 0o600
+    assert not cred.exists() and not (state.CONFIG/"sources.d/nas.conf").exists()
     smtp = dict(enabled=False, warnings=True, host="smtp.invalid", port=587, mode="starttls",
                 sender="sender@example.org", recipients=["first@example.org", "other@example.org"],
                 username="user", password=secret)

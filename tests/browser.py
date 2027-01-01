@@ -143,6 +143,8 @@ def main(work, playwright):
     page.click("[data-pane=guard]")
     page.select_option("#restoreTest", "full")
     page.fill("#maxDrop", "25")
+    page.fill("#externalDays", "30")
+    page.fill("#integrityDays", "90")
     page.click("[data-pane=retention]")
     page.check("#protect")
     assert page.is_disabled("#keepWeekly")
@@ -156,6 +158,7 @@ def main(work, playwright):
         page.click("#export")
     document = json.loads(download.value.path().read_bytes())
     profile = document["settings"]["sites"]["vault"]
+    assert profile["externalDays"] == 30 and profile["integrityDays"] == 90
     assert profile["days"] == [6, 7] and profile["excludes"] == ["*.tmp", "Cache"]
     assert profile["maxDrop"] == 25 and profile["restoreTest"] == "full"
 
@@ -271,6 +274,13 @@ def main(work, playwright):
     page.click("#recoveryForm button")
     page.wait_for_selector('#editor code:has-text("import-web")')
     assert (work/"upload.btk").read_bytes() == ciphertext
+    page.keyboard.press("Escape")
+    page.click("#danger")
+    assert page.locator("[data-remove-site]").count() == 0
+    page.fill("#approvePassword", password)
+    page.click("#unlock button")
+    page.click("[data-remove-site=vault]")
+    assert page.is_visible("#removeSiteForm")
     page.keyboard.press("Escape")
     page.click("#configureMail")
     assert not page.is_checked("#mailEnabled")

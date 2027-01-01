@@ -278,6 +278,7 @@ dialog code {display:block;margin-top:6px;padding:10px;overflow-wrap:anywhere}
 .edit-section select,.edit-section input {min-width:0;max-width:100%;padding:9px 10px}
 .edit-section input[readonly],.edit-section input:disabled {background:#f5f7fb;color:var(--muted)}
 .edit-section .tick {display:flex;align-items:center;gap:9px;font-weight:450;align-self:center}
+#danger {color:#b72639;background:#ffebed;border-color:#ffc4cc}
 #sshFields {border:0;margin:0;padding:0;min-width:0}
 #borgbaseAccess,#sshKeyHelp {display:grid;gap:10px;padding:14px;background:var(--light);border-radius:10px}
 #sshKeyHelp button {justify-self:start}

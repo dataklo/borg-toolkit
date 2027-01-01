@@ -11,9 +11,7 @@ if [[ "$action" == source ]]; then
   load_conf "$CONFIG_DIR/sources.d/$name.conf"
   bin/mountctl.sh mount-source "$name" >&2
   [[ -r "$MOUNTPOINT" && -d "$MOUNTPOINT" ]] || exit 1
-  exec python3 -c 'import os,sys
-with os.scandir(sys.argv[1]) as entries:
-    next(entries, None)' "$MOUNTPOINT"
+  exec python3 web/sourcecheck.py "$MOUNTPOINT"
 fi
 cfg="$CONFIG_DIR/repos.d/$name.conf"
 load_conf "$cfg"
@@ -34,6 +32,10 @@ PY
     [[ -r "$REPO_URL/config" ]] || exit 1
     head -c 1 "$REPO_URL/config" >/dev/null ;;
   repo) exec python3 web/retention.py check "$name" "$REPO_URL" >/dev/null ;;
+  external|integrity)
+    python3 web/retention.py check "$name" "$REPO_URL" >/dev/null
+    if [[ "$action" == integrity ]]; then exec borg check --verify-data "$REPO_URL" >&2; fi
+    exec python3 web/drill.py "$REPO_URL" "$name" "$3" ;;
   sample|full) exec python3 web/verify.py "$REPO_URL" "$action" "$3" "$name" ;;
   *) exit 2 ;;
 esac

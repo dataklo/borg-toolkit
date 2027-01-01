@@ -16,7 +16,7 @@ DEFAULT = dict(kind="native", address="", location="", offsite=False, append=Fal
                enabled=True, cadence="daily", day=1, at="02:30", compression="",
                chunks="standard", keep=0, upload=0, sources=[], capacity=0, retries=3, delay=5,
                overlap="queue", checkpoint=5, monitor=True, protect=False,
-               restoreTest="off", testDays=7, sampleMiB=64, days=[], excludes=[],
+               externalDays=0, integrityDays=0, restoreTest="off", testDays=7, sampleMiB=64, days=[], excludes=[],
                minFiles=1, maxDrop=50, maxSizeDrop=0, keepDaily=0, keepWeekly=0,
                keepMonthly=0, keepYearly=0)
 RETENTION = {"keep": "last", "keepDaily": "daily", "keepWeekly": "weekly",
@@ -53,7 +53,7 @@ def validate(sites):
             for field in ("capacity", "retries", "delay", "overlap", "checkpoint", "monitor",
                           "protect", "restoreTest", "testDays", "sampleMiB", "days", "excludes",
                           "minFiles", "maxDrop", "maxSizeDrop", "keepDaily", "keepWeekly",
-                          "keepMonthly", "keepYearly"):
+                          "keepMonthly", "keepYearly", "externalDays", "integrityDays"):
                 site.setdefault(field, DEFAULT[field])
         require(type(site) is dict and site.keys() == DEFAULT.keys(),
                 f"{name} · Unvollständige oder unbekannte Felder.")
@@ -99,6 +99,7 @@ def validate(sites):
                 f"{name} · Wiederholungen und Wartezeit prüfen.")
         require(site["overlap"] in ("queue", "skip") and 1 <= site["checkpoint"] <= 60,
                 f"{name} · Überschneidungen und Checkpoints prüfen.")
+        require(all(0 <= site[k] <= 365 for k in ("externalDays", "integrityDays")), "Prüfintervall prüfen.")
         require(site["restoreTest"] in ("off", "sample", "full") and 0 <= site["testDays"] <= 90
                 and 1 <= site["sampleMiB"] <= 2048, f"{name} · Restore-Test prüfen.")
         sources = site["sources"]

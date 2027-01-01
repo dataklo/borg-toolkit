@@ -1,5 +1,5 @@
 """Root runner only. New connections require explicit delegation by the installer."""
-import fcntl
+import tempfile
 import os
 from pathlib import Path
 import subprocess
@@ -112,15 +112,32 @@ def run(request):
             raise Invalid("Öffentlichen Schlüssel prüfen.")
         return {"publicKey": public}
     if action == "sourceAdd":
-        with (state.STATE/"backup.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Publish only a complete configuration after a successful mount and read.
+        with tempfile.TemporaryDirectory(dir=state.CONFIG) as stage:
+            env = dict(os.environ, CONFIG_DIR=stage)
             verb = {"local":"add-local", "smb":"add", "nfs":"add-nfs"}[kind]
             args = [BIN/"sourcectl.sh", verb, name, request["address"]]
             if kind != "local":
                 options = ("vers=3.0,iocharset=utf8," if kind == "smb" else "")+"ro,nosuid,nodev,noexec"
                 args.extend(["/mnt/src/"+name, options])
+            cred = state.CONFIG/"creds"/(name+".cred")
+            if kind == "smb":
+                args.append(cred)
             credentials(request)
-            invoke(args)
+            try:
+                invoke(args, env=env)
+                result = subprocess.run(["timeout", "-k", "5", "90", BIN/"probe.sh", "source", name], env=env)
+                if result.returncode == 3:
+                    raise Invalid("Quelle leer. Keine reguläre Datei gefunden.")
+                if result.returncode:
+                    raise Invalid("Quelle nicht lesbar. Freigabe, Mount und Zugriffsrechte prüfen.")
+                folder = state.CONFIG/"sources.d"
+                folder.mkdir(exist_ok=True)
+                os.link(Path(stage)/"sources.d"/(name+".conf"), folder/(name+".conf"))
+            except Exception:
+                if kind == "smb":
+                    cred.unlink(missing_ok=True)
+                raise
             invoke([BIN/"web-job.sh", "sync", "", "", ""])
     else:
         credentials(request)

@@ -129,11 +129,43 @@ sudo /opt/borg-toolkit/update.sh --install-packages system
 
 `./bin/package.sh /pfad/zum/paket.tar.gz` baut aus dem Checkout ein Paket mit Basisrevision und SHA-256-Datei. Ein fertiges Paket und dessen Prüfsumme immer aus vertrauenswürdiger Quelle beziehen.
 
+## Externe Wiederherstellungstests und Verwaltung ab RC19
+
+Der **Restore-Assistent → Archiv extern testen** liest den gewählten Archivstand vollständig über Borg. Das Toolkit schreibt die regulären Dateiinhalte unter zufälligen Testnamen auf eine eigene Netzwerkfreigabe, synchronisiert und liest jede Datei erneut und vergleicht SHA-256 mit dem von Borg gelieferten Datenstrom. Die Testdateien werden am Ende entfernt, auch bei regulär behandelten Fehlern. Nach einem Stromausfall oder Verbindungsverlust können Dateien mit dem Präfix `.borg-probe-` übrig bleiben. Vor einer manuellen Bereinigung prüfen, dass kein Test läuft. Fremde Dateien werden nicht aufgeräumt.
+
+Der Test stellt keine Originalpfade, Rechte, Links oder Geräte wieder her. Er prüft weder die Konsistenz von Anwendungen noch einen physischen Lesezugriff unter Umgehung aller Caches. Für eine echte Wiederherstellung dient weiterhin **Wiederherstellen** auf der VM. Plane dafür separat Platz ein.
+
+### USB-Platte an der Synology
+
+1. Eine eigene Freigabe auf der USB-Platte anlegen. Nur dem Testkonto Schreibrechte geben. Die wiederhergestellten Nutzdaten liegen dort während der Prüfung lesbar vor. Datenträger und Übertragung entsprechend schützen.
+2. Auf der VM die Freigabe dauerhaft unter `/mnt/borg-restore-test` einbinden. Beispiel für SMB mit Verschlüsselung, sofern vom NAS unterstützt. `USB-FREIGABE` durch den tatsächlichen Namen ersetzen.
+
+```bash
+cd /opt/borg-toolkit
+sudo bin/smb-credentials.sh restore-usb
+sudo mkdir -p /mnt/borg-restore-test
+sudo mount -t cifs //192.168.1.61/USB-FREIGABE /mnt/borg-restore-test -o credentials=/etc/borg-toolkit/creds/restore-usb.cred,vers=3.1.1,seal,nosuid,nodev,noexec
+findmnt -M /mnt/borg-restore-test
+sudoedit /etc/borg-toolkit/env
+```
+
+3. In der Datei die exakte Quelle als `RESTORE_TEST_SOURCE='//192.168.1.61/USB-FREIGABE'` eintragen. Für NFS die von Linux angezeigte Quelle wie `server:/export/test` verwenden. Der Mount-Befehl gilt bis zum Neustart. Für dauerhaften Betrieb den geprüften Mount zusätzlich über systemd oder /etc/fstab einrichten. Die VM prüft Netzwerktyp, Mountpunkt und Quelle, kann aber keine hinter derselben NAS-Freigabe ausgewechselte Platte erkennen. Ohne passenden Mount wird der Test abgebrochen. Es müssen mindestens die Originalgröße und 15 % der Gesamtkapazität als Reserve frei sein.
+4. Über **Restore-Assistent → Archive laden** einen aktuellen oder älteren Stand auswählen und zuerst manuell testen. **Repository vollständig prüfen** startet separat `borg check --verify-data` ohne Reparatur. Im Assistenten stehen die letzten 100 Ergebnisse je Prüfung und Ziel.
+5. Unter **Standorte → Bearbeiten → Schutz & Tests** die Abstände setzen. Empfohlen sind 30 Tage für den externen Test und 90 Tage für die Datenprüfung. 0 deaktiviert die jeweilige Automatik. Der Überwachungstimer muss laufen. Manuelle Erfolge zählen mit. Bei Fehlern erfolgt frühestens nach einer Stunde ein neuer Versuch. Automatisch wird ein in der Prüfhistorie noch ungeprüftes Archiv bevorzugt, danach das am längsten nicht geprüfte. Checkpoints bleiben ausgeschlossen.
+
+**Zeitplanung beachten.** Pro Durchgang startet höchstens eine automatische Prüfung. Während des Tests ist die Sicherungssperre belegt. Bei 800 GB können selbst bei 150 Mbit/s viele Stunden vergehen. Aktiviere die Automatik erst nach einer Laufzeitmessung.
+
+### Änderungen im laufenden Betrieb
+
+Neue Webquellen werden vor der Veröffentlichung gemountet und anhand einer regulären Datei auf Lesbarkeit geprüft. Eine leere Freigabe wird zurückgewiesen. Das ist eine Stichprobe. Zugriffsfehler in weiteren Verzeichnissen können erst bei der Sicherung auffallen. Neue Quellen und neue Ziele mit eigener Kennung können während einer Archivierung eingerichtet werden. Sie greifen ab der nächsten Planung. Bestehende Zielbindungen bleiben geschützt.
+
+**Einstellungen → Danger → Mit Passwort öffnen** zeigt die registrierten Standorte. Zum Entfernen erneut authentifizieren und bestätigen. Die Archive bleiben erhalten.
+
 ## Standorte verwalten
 
 ![Standorte mit drei unterschiedlichen Profilen und Quellzuordnungen](docs/standorte.png)
 
-- Unter **Standorte** lassen sich Ziele anlegen, duplizieren, pausieren, bearbeiten und aus dem Toolkit entfernen. Das Entfernen löscht nur die Zielkonfiguration. Archive bleiben auf dem Speicher erhalten. Pro Ziel wählst du Quellen, Zeitplan, Kompression, Blockgröße für die Deduplizierung, Aufbewahrung, SSH-Upload-Limit, Kapazität und Wiederholungsversuche.
+- Unter **Standorte** lassen sich Ziele anlegen, duplizieren, pausieren und bearbeiten. Zum Entfernen **Einstellungen → Danger** öffnen. Das Entfernen löscht nur die Zielkonfiguration. Archive bleiben auf dem Speicher erhalten. Pro Ziel wählst du Quellen, Zeitplan, Kompression, Blockgröße für die Deduplizierung, Aufbewahrung, SSH-Upload-Limit, Kapazität und Wiederholungsversuche.
 - Nach `install.sh --web` kannst du in **Quelle einrichten** lokale Verzeichnisse, SMB und NFS hinzufügen. Wähle auf der Zielkarte **Standort freigeben** für lokale, SMB-, NFS- und SSH-Ziele. Bestätige jede neue Verbindung mit dem Webpasswort. Bei SSH den öffentlichen Schlüssel schon im Standortformular abrufen und beim Anbieter hinterlegen. Bei Hetzner kannst du so zuerst den Schlüssel in Robot eintragen und danach die Storage Box im Toolkit anlegen. Der private SSH-Schlüssel bleibt auf dem Server. Der lokale Auftragsdienst erstellt das verschlüsselte Repository und exportiert dessen Schlüssel.
 - Ohne Webfreigabe und für das experimentelle rclone-Ziel bleibt die einmalige Freigabe mit `sudo /opt/borg-toolkit/bin/activate.sh NAME` möglich. Bei SSH den Hostschlüssel vor der ersten Verbindung prüfen.
 - **Profile exportieren** und **Profile importieren** nutzen ein versioniertes JSON mit Webeinstellungen sowie Standortprofilen. Der Import zeigt eine Vorschau. Gleichnamige Profile werden aktualisiert, andere bleiben erhalten. Die Zieladresse und der Nur-Anhängen-Modus freigegebener Ziele sind gesperrt. Quellpfade, Zugangsdaten, private Schlüssel und Hooks bleiben im separaten [Notfallarchiv](#notfallarchiv).

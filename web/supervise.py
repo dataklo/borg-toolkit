@@ -234,7 +234,23 @@ def test_archive(name, profile, last):
     return True
 
 
-def run(action="auto", name=""):
+def deep_check(kind, key, archive):
+    started = int(time.time())
+    proc = subprocess.run([ROOT/"bin/probe.sh", kind, key, archive], stdout=subprocess.PIPE)
+    result = dict(status="error")
+    if not proc.returncode:
+        result = json.loads(proc.stdout) if kind == "external" else {}
+        result["status"] = "ok"
+    now = int(time.time())
+    result.update(time=now, duration=now-started)
+    with state.transaction() as data:
+        history = data.setdefault(kind, {}).get(key, [])
+        data[kind][key] = (history+[result])[-100:]
+    print(("❌" if proc.returncode else "✅"), key, "·", "Externer Restore-Test" if kind=="external" else "Borg-Datenprüfung")
+    return not proc.returncode
+
+
+def run(action="auto", name="", archive=""):
     now = int(time.time())
     prefs = state.preferences()
     old = state.read_status()
@@ -257,7 +273,7 @@ def run(action="auto", name=""):
         profile = profiles.get(key, targets.DEFAULT)
         if not record["pending"] and record["binding"] == targets.binding(profile):
             available[key] = profile
-    if action == "safetest" and name not in available:
+    if action in ("safetest", "external", "integrity") and name not in available:
         raise ValueError("Kein freigegebenes Ziel.")
     tests = []
     for key, profile in available.items():
@@ -265,7 +281,17 @@ def run(action="auto", name=""):
         if (action == "safetest" and key == name) or (action in ("auto", "tests") and profile["enabled"] and
                 due_test(old.get("restoreTests", {}).get(key, {}), profile, last, now)):
             tests.append((key, profile, last))
-    if not check and not tests:
+    deep = []
+    for key, profile in available.items():
+        for kind in ("external", "integrity"):
+            days = profile[kind+"Days"]
+            previous = (old.get(kind, {}).get(key) or [{}])[-1]
+            when = previous.get("time", 0)
+            interval = days*86400 if previous.get("status") == "ok" else 3600
+            if (action == kind and name == key or
+                    action in ("tests", "auto") and days and profile["enabled"] and now >= when+interval):
+                deep.append((when, kind, key))
+    if not check and not tests and not deep:
         return healthy
     # Active backups win. A busy runner is not an endpoint outage.
     with (state.STATE / "backup.lock").open("a") as lock:
@@ -275,9 +301,10 @@ def run(action="auto", name=""):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             light = True
-            if action == "safetest":
+            if action in ("safetest", "external", "integrity"):
                 return False
             tests = []
+            deep = []
         if check:
             observed = [n for n, p in available.items() if p["monitor"] and p["enabled"]]
             sources = sorted(p.stem for p in (state.CONFIG/"sources.d").glob("*.conf") if targets.valid_name(p.stem))
@@ -285,6 +312,9 @@ def run(action="auto", name=""):
         # Run one automatic restore test at a time. Recheck schedules before the next.
         if tests:
             healthy = test_archive(*tests[0]) and healthy
+        elif deep:
+            _, kind, key = min(deep)
+            healthy = deep_check(kind, key, archive) and healthy
     return healthy
 
 

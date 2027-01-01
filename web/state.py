@@ -152,12 +152,12 @@ def run_forecast(data, now):
                 samples=min(sample_counts))
 
 
-def read_job():
+def read_job(setup=False):
     try:
-        job = json.loads(JOB.read_bytes())
+        job = json.loads(((STATE/"setup-job.json") if setup else JOB).read_bytes())
         if job["status"] == "running":
             try:
-                with (STATE / "web-job.lock").open() as lock:
+                with (STATE / ("setup-job.lock" if setup else "web-job.lock")).open() as lock:
                     fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
                     job["status"] = "interrupted"
             except BlockingIOError:

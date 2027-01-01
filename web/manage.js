@@ -1,12 +1,12 @@
 "use strict";
 
-const jobNames={mailSave:"E-Mail-Einstellungen",mailTest:"Testmail",installToolkit:"Toolkit-Wechsel",targetRemove:"Standort entfernen",sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
+const jobNames={external:"Externer Restore-Test",integrity:"Borg-Datenprüfung",mailSave:"E-Mail-Einstellungen",mailTest:"Testmail",installToolkit:"Toolkit-Wechsel",targetRemove:"Standort entfernen",sourceAdd:"Quelle einrichten",targetAdd:"Standort freigeben",sshKey:"SSH-Schlüssel",
   preview:"Löschvorschau",search:"Dateisuche",backup:"Sicherung",archives:"Archivliste",browse:"Dateiliste",restore:"Wiederherstellung",
   dryrun:"Probewiederherstellung",doctor:"Systemcheck",verify:"Datenintegrität",smoke:"Restore-Test",
   packages:"Paketprüfung",applyPackages:"Paketinstallation",
   monitor:"Endpunkte prüfen",updates:"Versionsprüfung",safetest:"Restore-Stichprobe",
   enable:"Timer aktivieren",disable:"Timer pausieren",capacity:"Speichermessung"};
-let activeRequest=false;
+const activeRequests=new Set();
 
 function showJob(job) {
   const box=$("jobStatus");
@@ -14,13 +14,14 @@ function showJob(job) {
   if (box.hidden) return;
   const failed=["error","interrupted"].includes(job.status);
   box.className=failed?"failed":job.status;
-  const note=failed?"Details im Serverjournal für borg-toolkit-runner@*.service prüfen.":
+  const note=failed?esc(job.message||"Details im Serverjournal für borg-toolkit-runner@*.service prüfen."):
     job.destination?"Ziel auf dem Server · "+esc(job.destination):date(job.end||job.start);
   box.innerHTML=`<b>${jobNames[job.action]}${job.name?" · "+esc(job.name):""} · ${labels[job.status]}</b> ${note}`;
 }
 async function runJob(payload, complete) {
-  if (activeRequest) return siteError("Ein Auftrag läuft bereits. Bitte das Ergebnis abwarten.");
-  activeRequest=true;
+  const lane=["sourceAdd","targetAdd","sshKey"].includes(payload.action)?"setup":"default";
+  if (activeRequests.has(lane)) return siteError("Ein Auftrag läuft bereits. Bitte das Ergebnis abwarten.");
+  activeRequests.add(lane);
   const modal=$("editor"), preview=payload.action==="preview";
   try {
     const response=await fetch("/api/action",{method:"POST",
@@ -39,7 +40,7 @@ async function runJob(payload, complete) {
     }
     while(true) {
       await new Promise(resolve=>setTimeout(resolve,1500));
-      const response=await fetch("/api/job",{headers:{"X-Borg-Poll":"1"}}).catch(()=>null);
+      const response=await fetch(job.setup?"/api/setup-job":"/api/job",{headers:{"X-Borg-Poll":"1"}}).catch(()=>null);
       if (payload.action==="installToolkit" && (!response || response.status===401)) {
         if (!response) continue;
         return location.reload();
@@ -65,7 +66,7 @@ async function runJob(payload, complete) {
     }
   } catch {
     siteError("Auftragsstatus unbekannt. Bitte aktualisieren, bevor du den Auftrag erneut startest.");
-  } finally { activeRequest=false; }
+  } finally { activeRequests.delete(lane); }
 }
 function readyNames() {
   return siteNames().filter(n=>data.targets?.[n]?.ready);
@@ -162,10 +163,19 @@ function restorePage() {
     <aside class="card"><h2>${icon("restore")} Wiederherstellen</h2>
       <p>Zuerst mit einem Probelauf prüfen. Dabei liest Borg die ausgewählten Daten, ohne Dateien zu schreiben.</p>
       <p>Der echte Restore legt ein neues Verzeichnis auf dem Server unter <code>/var/lib/borg-toolkit/restores/</code> an. Prüfe vorher den freien Platz auf diesem Laufwerk.</p>
+      <h3>Prüfungen für ${esc(name)}</h3>
+      <button class="outline" id="integrity">Repository vollständig prüfen</button>
+      <button class="outline" id="external" ${archive?"":"disabled"}>Archiv extern testen</button>
+      <small>Schreibt alle regulären Dateiinhalte auf die Testfreigabe, prüft SHA-256 und räumt danach auf. Die Pfadauswahl gilt nur für die Wiederherstellung unten.</small>
+      ${["external","integrity"].map(kind=>`<details><summary>${jobNames[kind]} · Verlauf</summary>${[...(data[kind]?.[name]||[])].reverse().map(r=>`<p>${date(r.time)} · ${r.status==="ok"?"OK":"Fehler"} · ${r.duration} s ${r.archive?esc(r.archive)+" · "+r.files+" Dateien · "+bytes(r.size):""}</p>`).join("")||"Noch keine Prüfungen"}</details>`).join("")}
+      <h3>Auf der VM</h3>
       <button class="outline" id="tryRestore" ${archive?"":"disabled"}>Probelauf</button>
       <button class="primary" id="realRestore" ${archive?"":"disabled"}>Wiederherstellen</button>
       <small>Ergebnis und Zielpfad erscheinen oben. Prüfe Dateien und Rechte vor der Übernahme.</small>
     </aside>`;
+  for (const action of ["external","integrity"]) $(action).onclick=()=>{
+    if (confirm(jobNames[action]+" starten? Während der Prüfung warten Backups.")) runJob({action,name,archive:action==="external"?archive:""});
+  };
   $("restoreName").onchange=e=>{wizard={name:e.target.value}; restorePage();};
   $("listArchives").onclick=()=>runJob({action:"archives",name},result=>{
     wizard={name,archives:result.archives,archive:result.archives[0]};

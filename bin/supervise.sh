@@ -10,7 +10,7 @@ if [[ "${1:-}" == tests || "${1:-}" == safetest ]]; then lock=safetest; fi
 exec 8>>"$STATE_DIR/$lock.lock"
 flock -n 8 || exit 75
 case "${1:-auto}" in
-  auto|survey|tests|monitor|updates|safetest) ;;
+  auto|survey|tests|monitor|updates|safetest|external|integrity) ;;
   *) die "Expected auto, monitor, updates or safetest NAME" ;;
 esac
 rc=0
