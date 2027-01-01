@@ -221,7 +221,8 @@ TXT
     rsyncnet|rsync.net)
       cat <<TXT
 Provider-Profil: rsync.net
-- URL Schema: ssh://<user>@<user>.rsync.net:22/./borg/<repo-name>
+- Beispiel: ssh://12345@ch-s011.rsync.net:22/./backup-server01
+- Zugewiesenen Host eintragen. Das Toolkit wählt automatisch borg14.
 - Empfehlung: add-rsyncnet-interactive [--write-only]
 TXT
       ;;
@@ -336,9 +337,15 @@ interactive_add_rsyncnet(){
   prompt_required name "Repo-Name" "rsyncnet"
   valid_name "$name"
   prompt_required user "rsync.net SSH-User"
-  prompt_required host "rsync.net Host" "${user}.rsync.net"
+  prompt_required host "Zugewiesener rsync.net Host (z. B. ch-s011.rsync.net)"
+  is_rsyncnet_host "$host" || die "Den zugewiesenen Host unter rsync.net ohne Benutzer und Port angeben."
   prompt_required port "SSH-Port" "22"
   prompt_required base_dir "Repo-Unterverzeichnis unter Home" "borg/${name}"
+  base_dir="${base_dir#./}"
+  [[ "$user" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || die "Ungültiger SSH-Benutzer."
+  [[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || die "Ungültiger Port."
+  [[ "$base_dir" =~ ^[a-zA-Z0-9_.~-][a-zA-Z0-9_./~-]*$ && "/$base_dir/" != */../* && "/$base_dir/" != */./* ]] ||
+    die "Relatives Unterverzeichnis ohne . oder .. angeben."
 
   key_dir="${CONFIG_DIR}/ssh-keys"
   key_file="${key_dir}/${name}_rsyncnet_ed25519"
@@ -360,8 +367,7 @@ interactive_add_rsyncnet(){
   echo "==============================================="
   echo
 
-  base_dir="/${base_dir#/}"
-  repo_url="ssh://${user}@${host}:${port}/./${base_dir#/}"
+  repo_url="ssh://${user}@${host}:${port}/./${base_dir}"
   save_repo_ssh "$name" "$repo_url" "$key_file"
   prompt_optional capacity_gb "Maximale Repo-Größe in GB (optional, z.B. 500)"
   set_repo_capacity_gb "${REPOS_DIR}/${name}.conf" "$capacity_gb"

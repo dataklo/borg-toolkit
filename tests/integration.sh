@@ -119,4 +119,9 @@ mv "$HOME/post" "$HOME/post-before"
 if ./backup.sh </dev/null; then exit 1; fi
 test -e "$HOME/post"
 grep -q '"step": "pre_hook"' "$STATE_DIR/dashboard.json"
+# The rsync.net host comes from the provider, independently of the account number.
+printf 'swiss\n12345\nch-s011.rsync.net\n\n./backup-server01\n\nn\n' |
+  bin/repoctl.sh add-rsyncnet-interactive >/dev/null
+bin/repoctl.sh validate swiss
+grep -Fxq 'REPO_URL=ssh://12345@ch-s011.rsync.net:22/./backup-server01' "$CONFIG_DIR/repos.d/swiss.conf"
 echo 'Borg integration OK'

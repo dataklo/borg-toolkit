@@ -181,13 +181,14 @@ const sshProviders={
   borgbase:{label:"BorgBase",suffix:".repo.borgbase.com",urlOnly:true,
     hint:"Kopiere die vollständige SSH-URL deines Repositorys bei BorgBase und füge sie hier ein.",
     key:"Füge den Schlüssel bei BorgBase hinzu und weise ihn dem Repository mit den gewünschten Rechten zu."},
-  rsync:{label:"rsync.net",suffix:".rsync.net",user:"",port:"22",path:"./borg/borg-toolkit/repo",
-    hint:"Benutzer und SSH-Host aus den rsync.net-Zugangsdaten übernehmen. Den vorgeschlagenen Host prüfen.",
+  rsync:{label:"rsync.net",suffix:".rsync.net",user:"",host:"",port:"22",path:"",
+    hint:"Zugewiesenen Host und Pfad im Home-Verzeichnis angeben oder Benutzer@Host:Pfad ins Feld „Benutzer“ einfügen. Das Toolkit nutzt auf rsync.net automatisch borg14.",
     key:"Hinterlege den öffentlichen Schlüssel in den SSH-Zugangsdaten bei rsync.net."}
 };
 
 // Keep the original URL as the only stored connection field, including for JSON profiles.
 function sshEditor(locked,site,draft) {
+  const rsyncHost=/^(?:[a-z0-9][a-z0-9-]*\.)+rsync\.net\.?$/i;
   const provider=$("sshProvider"), address=$("address"), user=$("sshUser"), host=$("sshHost");
   const port=$("sshPort"), path=$("sshPath"), fields=$("sshFields");
   const saved=draft?.endpoints||{};
@@ -197,7 +198,7 @@ function sshEditor(locked,site,draft) {
     if (/^ssh:\/\/[^@]+@[^/:]+\.repo\.borgbase\.com(?::\d+)?\//i.test(site.address)) provider.value="borgbase";
     const match=site.address.match(/^ssh:\/\/([^@]+)@([^:]+):(\d+)\/(\.\/.+)$/);
     if (match) {
-      const preset=Object.keys(sshProviders).find(id=>!sshProviders[id].urlOnly && match[2].endsWith(sshProviders[id].suffix));
+      const preset=Object.keys(sshProviders).find(id=>!sshProviders[id].urlOnly && match[2].toLowerCase().endsWith(sshProviders[id].suffix));
       if (preset) {
         provider.value=preset;
         saved[preset]={user:match[1],host:match[2],port:match[3],path:match[4]};
@@ -214,10 +215,12 @@ function sshEditor(locked,site,draft) {
     const fullPath=folder.startsWith("/")?folder:folder.startsWith("./")?"/"+folder:"/./"+folder;
     user.setCustomValidity(/^\w[\w.-]*$/.test(name)?"":"SSH-Benutzernamen ohne @ eintragen.");
     host.setCustomValidity(/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(server)?"":"Nur den Hostnamen ohne Benutzer, Port oder Pfad eintragen.");
+    if (active==="rsync" && !rsyncHost.test(server)) host.setCustomValidity("Zugewiesenen Host unter rsync.net eintragen. Für andere Hosts Custom wählen.");
     port.setCustomValidity(/^[1-9]\d{0,4}$/.test(port.value)?"":"Port als Zahl von 1 bis 65535 eingeben.");
     const url=`ssh://${name}@${server}:${port.value}${fullPath}`;
     const valid=/^[\w./~-]+$/.test(folder) && !folder.split("/").includes("..") && /[^./]/.test(folder);
     path.setCustomValidity(!valid?"Repository-Pfad ohne Leerzeichen und ohne .. eintragen.":url.length>512?"Zieladresse zu lang.":"");
+    if (active==="rsync" && folder.startsWith("/")) path.setCustomValidity("Relativen Pfad im Home-Verzeichnis angeben, z. B. backup-server01.");
     address.value=name && server && port.value && folder?url:"";
   }
   function show() {
@@ -244,8 +247,21 @@ function sshEditor(locked,site,draft) {
     $("addressHelp").textContent=selected?.hint || (data.webSetup && kind==="local"?localHint:addresses[kind][1]);
     $("keyHint").textContent=selected?.key || "Hinterlege den öffentlichen Schlüssel beim SSH-Anbieter, bevor du den Standort freigibst.";
     if (preset) {
+      const rsync=active==="rsync";
+      user.placeholder=rsync?"12345":"";
+      host.placeholder=rsync?"ch-s011.rsync.net":"";
+      path.placeholder=rsync?"backup-server01":"";
       let generated=user.value?user.value+preset.suffix:"";
-      user.oninput=()=>{
+      user.onpaste=rsync?event=>{
+        const parts=event.clipboardData.getData("text/plain").trim().match(/^([\w.-]+)@([\w.-]+):([\w./~-]+)$/);
+        if (!parts || !rsyncHost.test(parts[2])) return;
+        event.preventDefault();
+        user.value=parts[1];
+        host.value=parts[2];
+        path.value=parts[3];
+        compose();
+      }:null;
+      user.oninput=rsync?null:()=>{
         const updated=user.value.trim()?user.value.trim()+preset.suffix:"";
         if (!host.value || host.value===generated) host.value=updated;
         generated=updated;

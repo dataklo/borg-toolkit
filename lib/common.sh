@@ -31,21 +31,47 @@ valid_name(){
   [[ "$1" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._-]*$ ]] || die "Invalid name: $1"
 }
 
+# Keep an administrator's default separate from the current target's environment.
+default_remote_path="${BORG_REMOTE_PATH:-}"
+
 load_conf(){
   local file="$1"
   [[ -f "$file" ]] || die "Missing conf: $file"
   # Optional settings from a previous target must never leak to the next.
+  unset BORG_REMOTE_PATH
   unset REPO_NAME REPO_URL TYPE SSH_KEY_PATH WRITE_ONLY REPO_CAPACITY_BYTES REPO_CAPACITY_GB
   unset MOUNTPOINT REMOTE SUBDIR OPTIONS CREDENTIALS RCLONE_REMOTE RCLONE_OPTS SOURCE_NAME
   # shellcheck disable=SC1090
   source "$file"
+  repo_remote_path="${BORG_REMOTE_PATH:-}"
 }
 
 now_iso(){ date +%Y-%m-%dT%H:%M:%S; }
 
+is_rsyncnet_host(){
+  [[ "${1,,}" =~ ^([a-z0-9][a-z0-9-]*\.)+rsync\.net\.?$ ]]
+}
+
+is_rsyncnet_repo(){
+  [[ "${TYPE:-}" == ssh ]] || return 1
+  # Only inspect the host, never the username or path. Also handle user@host:path.
+  local host="${REPO_URL#ssh://}"
+  host="${host%%/*}"
+  host="${host%%:*}"
+  is_rsyncnet_host "${host##*@}"
+}
+
 configure_repo_access(){
-  unset BORG_RSH
+  unset BORG_RSH BORG_REMOTE_PATH
   if [[ "${TYPE:-}" == ssh ]]; then
+    # Borg's equivalent of --remote-path applies to every command and child process.
+    if [[ -n "${repo_remote_path:-}" ]]; then
+      export BORG_REMOTE_PATH="$repo_remote_path"
+    elif is_rsyncnet_repo; then
+      export BORG_REMOTE_PATH=borg14
+    elif [[ -n "$default_remote_path" ]]; then
+      export BORG_REMOTE_PATH="$default_remote_path"
+    fi
     BORG_RSH="ssh -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no"
     # Borg parses BORG_RSH with shlex.split, preserving quoted key paths.
     # shellcheck disable=SC2089

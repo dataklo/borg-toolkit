@@ -100,6 +100,12 @@ init_repo(){
   borg key export "${REPO_URL}" "${STATE_DIR}/keys/${repo_name}.key"
   chmod 600 "${STATE_DIR}/keys/${repo_name}.key"
 
+  if is_rsyncnet_repo; then
+    echo "==> rsync.net: borg info"
+    borg info --json "$REPO_URL" >/dev/null ||
+      die "Repository angelegt und Schlüssel exportiert. Zugriff prüfen und mit --existing freigeben."
+  fi
+
   echo "DONE."
   echo ""
   echo "================================ IMPORTANT ================================="

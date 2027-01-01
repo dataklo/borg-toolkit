@@ -178,16 +178,22 @@ Neue Webquellen werden vor der Veröffentlichung gemountet und anhand einer regu
 
 Unter **Standorte → Standort anlegen → Zieltyp → SSH / Borg-Host** erscheint **SSH-Endpunkt**. Mit **Custom** bleibt das einzelne Feld für die vollständige SSH-Adresse erhalten. Bei **BorgBase** fügst du ab RC17 die vollständige SSH-URL aus der Zwischenablage direkt in **Zieladresse** ein, zum Beispiel `ssh://abc123@abc123.repo.borgbase.com/./repo`. Bei Hetzner und rsync.net bearbeitest du Benutzer, Host, Port und Repository-Pfad separat. Prüfe vor dem Speichern die daraus gebildete Zieladresse.
 
-| Vorlage | Benutzer | Vorgeschlagener Host | Port | Repository-Pfad |
+| Vorlage | Benutzer | Host | Port | Repository-Pfad |
 |---|---|---|---:|---|
 | Hetzner Storage Box | `u769126` als Vorgabe | `u769126.your-storagebox.de` | 23 | `./borg/borg-toolkit/repo` |
-| rsync.net | Kontokennung | `<Benutzer>.rsync.net` | 22 | `./borg/borg-toolkit/repo` |
+| rsync.net | z. B. `12345` | zugewiesener Host, z. B. `ch-s011.rsync.net` | 22 | z. B. `backup-server01` |
 
 1. Trage eine eindeutige Standortkennung ein. Mit **Öffentlichen SSH-Schlüssel abrufen** kannst du den Schlüssel schon vor dem Speichern beim Anbieter hinterlegen. Über **Zurück zum Standort** gelangst du zu deinen Eingaben.
-2. Gleiche die Angaben mit den Zugangsdaten des Anbieters ab. Bei Hetzner SSH auf Port 23 aktivieren. Bei rsync.net den zugewiesenen Servernamen prüfen. Der vorgeschlagene Host folgt dem Benutzer, bis du den Host selbst änderst.
+2. Gleiche die Angaben mit den Zugangsdaten des Anbieters ab. Bei Hetzner SSH auf Port 23 aktivieren. Nur bei Hetzner folgt der vorgeschlagene Host dem Benutzer, bis du den Host selbst änderst.
 3. Pfade mit `./` beziehen sich auf das SSH-Home. Für Hetzner ergibt sich zum Beispiel `ssh://u769126@u769126.your-storagebox.de:23/./borg/borg-toolkit/repo`. Ein Pfad mit führendem `/` ist absolut.
 4. Bei BorgBase kannst du **Append-Only Access** wählen. Das Toolkit deaktiviert damit die Bereinigung für dieses Ziel. Weise dem Schlüssel zusätzlich bei BorgBase das entsprechende Zugriffsrecht zu. Diese Schlüssel können alte Daten nicht bereinigen. Für die spätere Bereinigung brauchst du einen gesonderten Zugang mit Löschrechten.
 5. Speichere den Standort und prüfe vor der Freigabe den SSH-Hostschlüssel. Die Webfreigabe erstellt ein neues Repository. Für ein bereits initialisiertes Repository verwende `sudo /opt/borg-toolkit/bin/activate.sh NAME --existing`. Bei freigegebenen Zielen bleiben Adresse und Append-only-Einstellung gesperrt.
+
+### rsync.net mit Borg ab RC20
+
+Wähle **SSH-Endpunkt → rsync.net**. Du kannst die Felder einzeln ausfüllen oder die Kurzadresse `12345@ch-s011.rsync.net:backup-server01` ins Feld **Benutzer** einfügen. Ersetze die Beispieldaten durch deine Kontokennung, den zugewiesenen Host und einen relativen Pfad im Home-Verzeichnis. Das Beispiel ergibt `ssh://12345@ch-s011.rsync.net:22/./backup-server01`. Verwende für jedes weitere Repository im selben Konto einen eigenen Pfad und eine eigene Standortkennung.
+
+Bei SSH-Zielen unter `*.rsync.net` setzt das Toolkit automatisch `BORG_REMOTE_PATH=borg14`. Das entspricht `--remote-path=borg14` und gilt auch für vorhandene Adressen, Backups, Prüfungen, Bereinigung und Wiederherstellungen. Neue Repositories legt das Toolkit mit `repokey-blake2` an, exportiert den Schlüssel und prüft dann den Zugriff mit `borg info`. Sichere Schlüssel und Passphrase außerhalb der VM. Bestehende Repositories über `--existing` einbinden und die passende Passphrase verwenden.
 
 ### Wie viel ist tatsächlich gesichert?
 
@@ -404,7 +410,7 @@ sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh borgbase "ssh://<repoid>@<repoid>.
 
 rsync.net (SSH):
 ```bash
-sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh rsyncnet "ssh://<user>@<user>.rsync.net:22/./borg/<repo-name>"
+sudo /opt/borg-toolkit/bin/repoctl.sh add-ssh rsyncnet "ssh://12345@ch-s011.rsync.net:22/./backup-server01"
 ```
 
 SMB-Repo:

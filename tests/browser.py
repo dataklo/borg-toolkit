@@ -81,6 +81,18 @@ def main(work, playwright):
     page.fill("#sshPort", "23")
     page.select_option("#sshProvider", "rsync")
     page.fill("#sshUser", "12345")
+    assert not page.input_value("#sshHost")
+    assert "borg14" in page.inner_text("#addressHelp")
+    page.locator("#sshUser").evaluate("""el=>{
+        const clipboardData=new DataTransfer();
+        clipboardData.setData("text/plain","12345@ch-s011.rsync.net:backup-server01");
+        el.dispatchEvent(new ClipboardEvent("paste",{clipboardData,cancelable:true}));
+    }""")
+    assert page.input_value("#sshUser") == "12345"
+    assert page.input_value("#address") == "ssh://12345@ch-s011.rsync.net:22/./backup-server01"
+    assert page.locator("#sshFields").evaluate("el=>Array.from(el.elements).every(x=>x.checkValidity())")
+    page.fill("#sshHost", "ch-s011.rsync.net.example.org")
+    assert not page.locator("#sshHost").evaluate("el=>el.checkValidity()")
     page.fill("#sshHost", "de01.rsync.net")
     page.fill("#sshUser", "12346")
     page.fill("#sshPath", "borg/test")
