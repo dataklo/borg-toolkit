@@ -16,6 +16,12 @@
 - [x] Verschlüsseltes Notfallarchiv, Import auf einem leeren Host, LUKS-Prüfung bei Installation und Import sowie Übertragung per HTTPS mit lokaler Freigabe.
 - [ ] Abnahme auf der eigenen VM mit echten Netzwerkzielen. Bestehende unverschlüsselte VMs brauchen weiterhin eine verschlüsselte Neuinstallation. Auf der entsperrten VM sind Dateien für berechtigte Prozesse lesbar.
 
+## Offen nach RC21
+
+- [ ] **rsync.net** Im Einrichtungsdialog die SSH-Schlüsselanzeige und den manuellen Kopierschritt überspringen. Ein maskiertes Feld für das rsync.net-Kontopasswort zur Einrichtung ergänzen. Von Webpasswort und Borg-Passphrase trennen. Hostschlüssel vor der Übertragung prüfen. Einmalpasswort weder protokollieren noch speichern. Unbeaufsichtigte Folgezugriffe testen und Hilfe aktualisieren.
+- [ ] **Append-only** Zusätzlich zu `borg init --append-only` beim Anlegen serverseitig durchsetzen, dass der Backup-Zugang bestehende Daten nicht endgültig löschen kann. Je Anbieter auch direkte Dateizugriffe berücksichtigen und Verwaltungsrechte getrennt halten. Falls nicht nachweisbar, keine Freigabe als löschgeschütztes Ziel. An einem Wegwerf-Repository Löschversuche und Wiederherstellung älterer Stände testen.
+- [ ] **Kompression** Im Zeitplan und in der Hilfe erklären, dass eine Änderung beim nächsten Lauf für neu gespeicherte Blöcke gilt. Bestehende Archive und wiederverwendete Blöcke bleiben unverändert.
+
 ## Später umsetzen
 
 - [ ] **Priorität: vollständiger und verschlüsselter Host-Umzug.** Einen portablen Export/Import erstellen, der einen frischen Host vollständig einrichtet: Toolkit- und Webprofile, Quellen und Ziele, Zeitpläne, Hooks, Borg-Passphrase und Repo-Keys, SSH-/SMB-/S3-Zugangsdaten sowie Mail- und HTTPS-Zugangsdaten. Nicht übertragbare, hostgebundene Identitäten klar kennzeichnen und beim Import sicher neu einrichten lassen. Der Recovery-Export muss mit einer unabhängigen, vom Nutzer verwahrten Wiederherstellungsphrase authentifiziert verschlüsselt sein; Dateimodus 600 allein reicht nicht. Geheimnisse auf der VM verschlüsselt speichern und nur zur Verwendung im Speicher entschlüsseln. Import auf einer sauberen VM einschließlich Sicherung und Restore ohne Zugriff auf den alten Host testen; keine unverschlüsselten Export- oder temporären Geheimnisdateien zurücklassen.
