@@ -22,12 +22,12 @@ Nach dem Systemupgrade prüft der Installer die VM und das Paket. Er installiert
 
 ### Alternative mit dem tar.gz-Paket
 
-Übertrage das geprüfte Paket auf die neue VM. Lege auch die zugehörige Datei `borg-toolkit-v2-rc6.tar.gz.sha256` daneben. Starte im Verzeichnis beider Dateien und fahre nur bei gültiger Prüfsumme fort. Der Zielordner `/opt/borg-toolkit` soll noch nicht existieren. Prüfe vorher mit `systemctl list-timers --all`, ob generische Unit-Namen wie `backup.timer` schon belegt sind.
+Übertrage das geprüfte Paket auf die neue VM. Lege auch die zugehörige Datei `toolkit.tar.gz.sha256` daneben. Starte im Verzeichnis beider Dateien und fahre nur bei gültiger Prüfsumme fort. Der Zielordner `/opt/borg-toolkit` soll noch nicht existieren. Prüfe vorher mit `systemctl list-timers --all`, ob generische Unit-Namen wie `backup.timer` schon belegt sind.
 
 ```bash
-sha256sum --check borg-toolkit-v2-rc6.tar.gz.sha256
+sha256sum --check toolkit.tar.gz.sha256
 sudo mkdir -p /opt
-sudo tar -xzf borg-toolkit-v2-rc6.tar.gz --no-same-owner -C /opt
+sudo tar -xzf toolkit.tar.gz --no-same-owner -C /opt
 cd /opt/borg-toolkit
 sudo ./install.sh --web
 sudo systemctl status borg-web.service borg-toolkit-runner.socket --no-pager

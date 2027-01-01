@@ -727,7 +727,7 @@ sudo bin/configctl.sh export-usb /media/usb
 
 ### Auf einem frischen Host einspielen
 
-Installiere das Toolkit auf einer verschlüsselten VM. Richte den neuen Webzugang ein. Lege noch keine Profile, Quellen oder Ziele an und lass die Timer ausgeschaltet. Wähle **Einstellungen → Notfallarchiv → Importieren**, lade die eigene Datei hoch und bestätige mit dem Webpasswort. Vergleiche die Prüfsumme mit deinem Original. Führe erst dann den angezeigten Befehl `sudo /opt/borg-toolkit/bin/configctl.sh import-web <SHA256>` in PuTTY aus. Der Webdienst bekommt die Wiederherstellungsphrase nie zu sehen. Die Freigabe über SSH ist wichtig, weil die Konfiguration ausführbare Bash-Dateien und Hooks für root enthält. Verwende ausschließlich vertrauenswürdige eigene Exporte.
+Installiere das Toolkit auf einer verschlüsselten VM. Richte den neuen Webzugang ein. Lass die erzeugte `env` unverändert, lege noch keine Profile, Quellen oder Ziele an und lass die Timer ausgeschaltet. Wähle **Einstellungen → Notfallarchiv → Importieren**, lade die eigene Datei hoch und bestätige mit dem Webpasswort. Vergleiche die Prüfsumme mit deinem Original. Führe erst dann den angezeigten Befehl `sudo /opt/borg-toolkit/bin/configctl.sh import-web <SHA256>` in PuTTY aus. Der Webdienst bekommt die Wiederherstellungsphrase nie zu sehen. Die Freigabe über SSH ist wichtig, weil die Konfiguration ausführbare Bash-Dateien und Hooks für root enthält. Verwende ausschließlich vertrauenswürdige eigene Exporte.
 
 Alternativ die Datei direkt auf die neue VM kopieren und dort ausführen.
 
@@ -740,7 +740,7 @@ sudo bin/doctor.sh
 
 Der Import übernimmt die gesicherte Konfiguration und ersetzt die bei der Neuinstallation erzeugte Borg-Passphrase. Der Webdienst startet neu. Standardmäßig bleiben der neue Login und das neue Zertifikat bestehen. Wer den alten Zugang übernehmen möchte, hängt beim Import **`--restore-access`** an. Das erfordert ein noch gültiges Zertifikat, den passenden Hostnamen und gegebenenfalls den bisherigen Hardware-Schlüssel. Private Passkey-Schlüssel bleiben auf dem Authenticator. Bei neuer IP das selbst signierte Zertifikat bei Bedarf mit `sudo bin/web-access.sh self-signed` neu erzeugen.
 
-Prüfe Zeitzone, Hostnamen, Netzwerkfreigaben, SSH-Hostschlüssel, lokale Pfade und Erreichbarkeit. Prüfe die aufgeführten Timer und aktiviere sie erst nach einem erfolgreichen Backup und einer Wiederherstellung. **Vorhandene Repositories niemals neu initialisieren.** Die Archive selbst, der Inhalt lokaler Laufwerke, fremde systemd-Anpassungen, SSH-Konfiguration von root und die ausführlichen Betriebsprotokolle sind separat zu sichern. Die automatische Bereinigung erfasst nur Archive mit dem passenden Hostnamen.
+Prüfe Zeitzone, Hostnamen, Netzwerkfreigaben, SSH-Hostschlüssel, lokale Pfade und Erreichbarkeit. Prüfe die aufgeführten Timer und aktiviere sie erst nach einem erfolgreichen Backup und einer Wiederherstellung. **Vorhandene Repositories niemals neu initialisieren.** Nach dem Import verwendet Borg für Keyfile-Repositories die exportierten Schlüssel in `/var/lib/borg-toolkit/keys`, sofern `BORG_KEYS_DIR` nicht anderweitig gesetzt wurde. Die Archive selbst, der Inhalt lokaler Laufwerke, fremde systemd-Anpassungen, SSH-Konfiguration von root und die ausführlichen Betriebsprotokolle sind separat zu sichern. Die automatische Bereinigung erfasst nur Archive mit dem passenden Hostnamen.
 
 ### Schutz auf der VM
 

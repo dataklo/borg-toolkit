@@ -16,6 +16,10 @@ if [[ -f "${CONFIG_DIR}/env" ]]; then
   set +a
 fi
 
+if [[ -f "$STATE_DIR/recovered-keys" && -z "${BORG_KEYS_DIR:-}" ]]; then
+  export BORG_KEYS_DIR="$STATE_DIR/keys"
+fi
+
 die(){ echo "ERROR: $*" >&2; exit 1; }
 require_root(){ [[ "$(id -u)" -eq 0 ]] || die "Must run as root (mounts)."; }
 

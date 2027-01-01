@@ -65,6 +65,8 @@ grep -E '^BYTES=[1-9]' "$STATE_DIR/capacity/second.state"
 archive="$(borg list --short "$HOME/main")"
 printf '0\n0\n%s\n%s\n\n\n' "$archive" "$HOME/out" | ./restore.sh
 cmp "$HOME/data/sample" "$HOME/out/${HOME#/}/data/sample"
+borg init --encryption=keyfile-blake2 "$HOME/keyfile-repo"
+borg key export "$HOME/keyfile-repo" "$STATE_DIR/keys/keyfile.key"
 recovery_phrase=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
 bin/configctl.sh export "$HOME/config.btk" --passphrase-fd 3 3<<<"$recovery_phrase"
 CONFIG_DIR=$HOME/import STATE_DIR=$HOME/keys WEB_SETTINGS_DIR=$HOME/new-web bin/configctl.sh import "$HOME/config.btk" --passphrase-fd 3 3<<<"$recovery_phrase"
@@ -75,6 +77,7 @@ cmp "$CONFIG_DIR/env" "$HOME/import/env"
   unset BORG_PASSPHRASE SOURCE_PATHS
   export CONFIG_DIR="$sandbox/import" STATE_DIR="$sandbox/keys" HOME="$sandbox/new-vm" WEB_SETTINGS_DIR="$sandbox/new-web"
   mkdir -p "$HOME"
+  (source lib/common.sh; borg list "$sandbox/keyfile-repo")
   bin/doctor.sh
   python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["lastGood"]["primary"]["files"] == 1' "$STATE_DIR/dashboard.json"
   ./backup.sh --no-prune </dev/null

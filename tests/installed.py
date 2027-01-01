@@ -1,5 +1,8 @@
 """Fresh disposable Ubuntu VM only. Read installer output privately via stdin."""
 import os
+import hashlib
+import secrets
+import subprocess
 import http.client
 import json
 from pathlib import Path
@@ -83,6 +86,25 @@ initial = read("status")
 assert initial["encryptedStorage"]
 assert initial["webSetup"] and not initial["sources"] and not initial["repos"]
 assert initial["timer"]["status"] != "active"
+# Rehearse the root-only approval flow with the deployed directory owners,
+# service locks, live TLS endpoint and encrypted filesystems.
+phrase = secrets.token_urlsafe(32).encode()+b"\n"
+control = root/"bin/configctl.sh"
+web_root = Path("/var/lib/borg-toolkit-web")
+subprocess.run([control, "export-web", "--passphrase-fd", "0"], input=phrase, check=True)
+package = web_root/"download.btk"
+digest = hashlib.sha256(package.read_bytes()).hexdigest()
+subprocess.run([control, "check", package, "--passphrase-fd", "0"], input=phrase, check=True)
+package.rename(web_root/"upload.btk")
+subprocess.run([control, "import-web", digest, "--restore-access", "--passphrase-fd", "0"],
+               input=phrase, check=True)
+assert not (web_root/"upload.btk").exists()
+assert toolkit.check_access() is False
+status, _, header = web_client.post(host, context, "/api/login", dict(password=password))
+assert status == 200
+auth = header.split(";")[0]
+assert read("status")["webSetup"]
+print("LUKS, encrypted export, import and web access after restart OK")
 folder = Path(tempfile.mkdtemp(dir="/srv"))
 source = folder/"source"
 source.mkdir()
@@ -144,7 +166,6 @@ with tempfile.TemporaryDirectory() as work:
 
 # Reproduce a settings file restored by root before the dashboard service exists.
 import pwd
-import subprocess
 settings_path = Path("/var/lib/borg-toolkit-web/settings.json")
 state.atomic(settings_path, state.preferences())
 assert settings_path.stat().st_uid == 0

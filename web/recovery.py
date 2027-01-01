@@ -11,7 +11,6 @@ from pathlib import Path
 import resource
 import shlex
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -123,8 +122,13 @@ def fresh():
     for root in ROOTS.values():
         if root.resolve() != root:
             raise ValueError("Nur absolute Pfade ohne Verknüpfungen verwenden.")
-    if state.read_status().get("runs"):
+    if (state.STATE/"recovered-keys").exists() or state.read_status().get("runs"):
         raise ValueError("Bereits Sicherungen auf diesem Host. Import abgebrochen.")
+    if SYSTEM and (state.CONFIG/"env").exists():
+        marker = state.STATE/"fresh-env.sha256"
+        digest = hashlib.sha256(bundle.read_file(state.CONFIG, "env")[0]).hexdigest()
+        if not marker.is_file() or not marker.read_text().startswith(digest+"  "):
+            raise ValueError("Keine unveränderte Neuinstallation. Die vorhandene env bleibt erhalten.")
     allowed = {"env", "web-setup.enabled"}
     if state.CONFIG.exists():
         for path in state.CONFIG.rglob("*"):
@@ -148,6 +152,8 @@ def install(files, timers, access):
         for group, root in ROOTS.items():
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             stages[group] = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=root)))
+        # Borg can read the exported key files directly for existing keyfile repositories.
+        write_new(stages["history"]/"recovered-keys", b"")
         info = WEB.stat()
         owner = (info.st_uid, info.st_gid)
         for folder in bundle.FOLDERS:
@@ -209,6 +215,7 @@ def restore(files, timers, access):
             raise ValueError("Webdienst konnte nicht angehalten werden.")
         try:
             install(files, timers, access)
+            (state.STATE/"fresh-env.sha256").unlink(missing_ok=True)
             if SYSTEM:
                 subprocess.run([BIN/"web-job.sh", "sync", "", "", ""], check=True)
         finally:

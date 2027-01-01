@@ -136,6 +136,15 @@ class Recovery(unittest.TestCase):
         with patch.object(protection, "encrypted", return_value=False), self.assertRaises(ValueError):
             protection.require([self.work])
 
+    def test_changed_bootstrap_env_is_never_overwritten(self):
+        with host(self.work), patch.object(recovery, "SYSTEM", True):
+            env = state.CONFIG/"env"
+            env.write_text("custom")
+            (state.STATE/"fresh-env.sha256").write_text("0"*64+"  env")
+            with self.assertRaisesRegex(ValueError, "Neuinstallation"):
+                recovery.fresh()
+            self.assertEqual(env.read_text(), "custom")
+
     def test_external_credentials_cannot_be_silently_omitted(self):
         for field in (b"CREDENTIALS=/root/share", b"SSH_KEY_PATH=/root/id", b"RCLONE_REMOTE=remote:repo"):
             with self.assertRaises(ValueError):

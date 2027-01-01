@@ -112,10 +112,3 @@ else
 fi
 
 echo "Restore done: $TARGET"
-
-if [[ -z "$CONFIG_ARCHIVE" ]]; then
-  read -r -p "Optional: Pfad zu config export (.btk) für Wiederherstellung (leer = überspringen): " maybe_cfg
-  if [[ -n "$maybe_cfg" ]]; then
-    "${SCRIPT_DIR}/bin/configctl.sh" import "$maybe_cfg"
-  fi
-fi

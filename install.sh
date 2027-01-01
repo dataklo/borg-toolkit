@@ -38,6 +38,7 @@ import secrets
 with Path("/etc/borg-toolkit/env").open("x") as stream:
     stream.write(Path("env.example").read_text().replace("change-me-to-a-strong-passphrase", secrets.token_urlsafe(36)))
 PY_ENV
+  sha256sum /etc/borg-toolkit/env > /var/lib/borg-toolkit/fresh-env.sha256
   echo "Neue Borg-Passphrase in /etc/borg-toolkit/env erzeugt. Bitte vor der ersten Sicherung offline verwahren."
 fi
 
