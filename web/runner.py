@@ -121,6 +121,8 @@ def main():
     except (ValueError, RuntimeError, OSError):
         return reply({"error": "Ungültiger Auftrag oder fehlende Freigabe."})
     job = dict(action=action, name=name, id=uuid.uuid4().hex, status="running", start=int(time.time()))
+    if request.get("rsync", {}).get("inspect"):
+        job["inspect"] = True
     state.atomic(job_file, job, 0o644)
     if job_file != state.JOB:
         job["setup"] = True

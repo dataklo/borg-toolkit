@@ -7,6 +7,7 @@ import sys
 
 import state
 import targets
+import rsyncnet
 
 BIN = Path(__file__).resolve().parents[1] / "bin"
 
@@ -72,7 +73,7 @@ def check(request):
             raise Invalid("SMB-Zugangsdaten bereits belegt. Andere Kennung wählen oder beim erneuten Versuch leer lassen.")
         if not existing and "smb" not in request:
             raise Invalid("SMB-Zugangsdaten erforderlich.")
-    if kind == "ssh" and request["action"] == "targetAdd" and not ssh_key(name).is_file():
+    if kind == "ssh" and request["action"] == "targetAdd" and "rsync" not in request and not ssh_key(name).is_file():
         raise Invalid("Bitte zuerst den öffentlichen SSH-Schlüssel abrufen und beim Anbieter hinterlegen.")
 
 
@@ -102,15 +103,24 @@ def run(request):
         invoke([BIN/"web-job.sh", "sync", "", "", ""])
         return {}
     kind = request["kind"]
-    if action == "sshKey":
+    report = {}
+    if action == "sshKey" or "rsync" in request:
         key = ssh_key(name)
         key.parent.mkdir(mode=0o700, exist_ok=True)
-        if not key.exists():
+        if not key.exists() and not request.get("rsync", {}).get("inspect"):
             invoke(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key, "-C", "borg-toolkit:"+name])
-        public = key.with_name(key.name+".pub").read_text().strip()
-        if not public.startswith("ssh-ed25519 ") or "\n" in public:
-            raise Invalid("Öffentlichen Schlüssel prüfen.")
-        return {"publicKey": public}
+        if "rsync" in request:
+            try:
+                report["sshKeys"] = rsyncnet.enroll(request["address"], key, request.pop("rsync"))
+                if report["sshKeys"]["inspect"]:
+                    return report
+            except rsyncnet.EnrollmentError as error:
+                raise Invalid(str(error)) from None
+        else:
+            public = key.with_name(key.name+".pub").read_text().strip()
+            if not public.startswith("ssh-ed25519 ") or "\n" in public:
+                raise Invalid("Öffentlichen Schlüssel prüfen.")
+            return {"publicKey": public}
     if action == "sourceAdd":
         # Publish only a complete configuration after a successful mount and read.
         with tempfile.TemporaryDirectory(dir=state.CONFIG) as stage:
@@ -142,4 +152,4 @@ def run(request):
     else:
         credentials(request)
         invoke([BIN/"activate.sh", name], name+"\n", env=dict(os.environ, WEB_EXPECT_BINDING=targets.binding(request)))
-    return {}
+    return report

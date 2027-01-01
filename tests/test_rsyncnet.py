@@ -26,6 +26,19 @@ class RsyncNetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.splitlines()
 
+    def test_enrolled_host_is_pinned(self):
+        (self.root / "key").touch()
+        (self.root / "key.known_hosts").touch()
+        command, = self.shell("""
+            load_conf rsync.conf
+            SSH_KEY_PATH="$HOME/key"
+            configure_repo_access
+            echo "$BORG_RSH"
+        """)
+        self.assertIn("StrictHostKeyChecking=yes", command)
+        self.assertNotIn("accept-new", command)
+        self.assertIn(str(self.root / "key.known_hosts"), command)
+
     def test_scoped_to_ssh_host(self):
         for default in ("", "admin-borg"):
             self.env["BORG_REMOTE_PATH"] = default

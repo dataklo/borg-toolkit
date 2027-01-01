@@ -77,6 +77,10 @@ configure_repo_access(){
     # shellcheck disable=SC2089
     if [[ -n "${SSH_KEY_PATH:-}" ]]; then
       [[ -f "$SSH_KEY_PATH" && "$SSH_KEY_PATH" != *"'"* ]] || die "Invalid SSH key path: $SSH_KEY_PATH"
+      if is_rsyncnet_repo && [[ -f "$SSH_KEY_PATH.known_hosts" ]]; then
+        BORG_RSH="${BORG_RSH/StrictHostKeyChecking=accept-new/StrictHostKeyChecking=yes}"
+        BORG_RSH+=" -F /dev/null -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile='$SSH_KEY_PATH.known_hosts' -o UpdateHostKeys=no"
+      fi
       BORG_RSH+=" -i '$SSH_KEY_PATH' -o IdentitiesOnly=yes"
     fi
     # shellcheck disable=SC2090

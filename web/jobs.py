@@ -2,6 +2,7 @@
 import json
 import re
 import targets
+import rsyncnet
 import mail_alerts
 
 SOCKET = "/run/borg-toolkit-runner.sock"
@@ -44,12 +45,22 @@ def setup_job(request):
                            for v in credentials.values())
                 or not credentials["user"].strip() or not credentials["password"]):
             raise ValueError("SMB-Zugangsdaten prüfen.")
+    if action == "targetAdd" and kind == "ssh" and "rsync" in request:
+        fields.add("rsync")
+        auth = request["rsync"]
+        if (type(auth) is not dict or set(auth) != {"password", "fingerprint", "inspect"} or type(auth["inspect"]) is not bool
+                or not isinstance(auth["password"], str) or not 1 <= len(auth["password"]) <= 512
+                or not auth["password"].isprintable() or not isinstance(auth["fingerprint"], str)
+                or not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", auth["fingerprint"])):
+            raise ValueError("rsync.net-Passwort und SHA256-Fingerabdruck prüfen.")
     if (set(request) != fields or not targets.valid_name(name)
             or kind not in ("local", "nfs", "smb", "ssh") or (source and kind == "ssh")
             or (action == "sshKey" and kind != "ssh")):
         raise ValueError("Kennung und Verbindungstyp prüfen.")
     targets.validate({name: dict(targets.DEFAULT, kind=kind, address=request["address"],
                                  append=request.get("append", False))})
+    if "rsync" in request:
+        rsyncnet.endpoint(request["address"])
     return action, name, "", ""
 
 

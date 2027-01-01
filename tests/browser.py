@@ -161,6 +161,38 @@ def main(work, playwright):
     assert page.input_value("#sshProvider")=="borgbase" and page.is_checked("#borgbaseAppend")
     page.keyboard.press("Escape")
     page.click("#addSite")
+    page.fill("#siteName", "swiss")
+    page.select_option("#kind","ssh")
+    page.select_option("#sshProvider","rsync")
+    assert page.is_hidden("#getSshKey")
+    page.fill("#sshUser","12345")
+    page.fill("#sshHost","ch-s011.rsync.net")
+    page.fill("#sshPath","backup-server01")
+    page.click("#saveSite")
+    page.wait_for_selector("#rsyncPassword")
+    page.fill("#rsyncPassword","enrollment test")
+    page.fill("#rsyncFingerprint","SHA256:"+"a"*43)
+    page.fill("#approvePassword",password)
+    def inspect_keys(route):
+        req=route.request.post_data_json
+        assert req.pop("current")==password and req["rsync"]["inspect"]
+        assert jobs.validate(req)[:2]==("targetAdd","swiss")
+        result=dict(id="inspect",action="targetAdd",name="swiss",status="ok",
+                    sshKeys=dict(inspect=True,reused=False,otherCount=1,others=["SHA256:other"]))
+        state.atomic(state.JOB,result)
+        route.fulfill(status=202,json=result)
+    page.route("**/api/action",inspect_keys,times=1)
+    page.click("#inspectKeys")
+    page.wait_for_selector("#keyReport:has-text('SHA256:other')")
+    page.route("**/api/action",lambda route: route.fulfill(status=409,json={"error":"Test"}),times=1)
+    with page.expect_request("**/api/action") as sent:
+        page.click("#approveSite button.primary")
+    req=sent.value.post_data_json
+    assert req["rsync"]["password"]=="enrollment test" and not req["rsync"]["inspect"]
+    assert "enrollment test" not in state.PREFS.read_text()
+    page.wait_for_selector("#siteError:visible")
+    page.keyboard.press("Escape")
+    page.click("#addSite")
     page.fill("#siteName", "vault")
     page.select_option("#kind", "smb")
     assert page.is_visible("#smbUser") and page.is_visible("#smbPassword")

@@ -5,8 +5,8 @@ cd "$(dirname "$0")"
 source lib/common.sh
 require_root
 [[ "$STATE_DIR" == /var/lib/borg-toolkit && "$CONFIG_DIR" == /etc/borg-toolkit ]] || die "Web service expects standard toolkit paths"
-if ! /usr/bin/python3 -c 'import cryptography' 2>/dev/null; then
-  apt-get install -y python3-cryptography
+if ! /usr/bin/python3 -c 'import cryptography, paramiko' 2>/dev/null; then
+  apt-get install -y python3-cryptography python3-paramiko
 fi
 if ! /usr/bin/python3 -c 'import fido2.server' 2>/dev/null && apt-cache show python3-fido2 >/dev/null 2>&1; then
   apt-get install -y python3-fido2

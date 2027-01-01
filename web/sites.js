@@ -184,7 +184,7 @@ const sshProviders={
     key:"Füge den Schlüssel bei BorgBase hinzu und weise ihn dem Repository mit den gewünschten Rechten zu."},
   rsync:{label:"rsync.net",suffix:".rsync.net",user:"",host:"",port:"22",path:"",
     hint:"Zugewiesenen Host und Pfad im Home-Verzeichnis angeben oder Benutzer@Host:Pfad ins Feld „Benutzer“ einfügen. Das Toolkit nutzt auf rsync.net automatisch borg14.",
-    key:"Hinterlege den öffentlichen Schlüssel in den SSH-Zugangsdaten bei rsync.net."}
+    key:"Nach dem Speichern mit dem rsync.net-Passwort anmelden. Das Toolkit hinterlegt den Schlüssel automatisch. Halte den vom Anbieter bestätigten SSH-Hostfingerabdruck bereit."}
 };
 
 function connectionHelp(kind,provider="custom",address="") {
@@ -256,7 +256,9 @@ function sshEditor(locked,site,draft) {
     address.placeholder=selected?.urlOnly?"ssh://ID@ID.repo.borgbase.com/./repo":preset?"Wird aus den Angaben oben erstellt":addresses[kind][0];
     $("borgbaseAccess").hidden=selected!==sshProviders.borgbase;
     $("addressHelp").textContent=selected?.hint || (data.webSetup && kind==="local"?localHint:addresses[kind][1]);
+    $("getSshKey").hidden=selected===sshProviders.rsync || (locked && isRsyncSite(site));
     $("keyHint").textContent=selected?.key || "Hinterlege den öffentlichen Schlüssel beim SSH-Anbieter, bevor du den Standort freigibst.";
+    if (selected===sshProviders.rsync && !data.webSetup) $("keyHint").textContent="Automatische Einrichtung erfordert die Webfreigabe. Verwende sonst den SSH-Assistenten auf der VM.";
     if (preset) {
       const rsync=active==="rsync";
       user.placeholder=rsync?"12345":"";
@@ -569,8 +571,8 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     // Only the profile goes to /api/sites. Credentials pass to the separate
     // approval form and leave the browser only with the confirmed targetAdd.
     const smb=profile.kind==="smb" && smbValues();
-    if (smb) {
-      if (!smb.user || !smb.password) {
+    if (smb || (data.webSetup && !locked && isRsyncSite(profile))) {
+      if (smb && (!smb.user || !smb.password)) {
         selectPane("target");
         return siteError("SMB-Benutzer und SMB-Passwort gemeinsam angeben.");
       }
@@ -584,6 +586,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
         data.overrides=saved;
         render();
         activateSite(id);
+        if (!smb) return;
         $("smbUser").value=smb.user;
         $("smbDomain").value=smb.domain;
         $("smbPassword").value=smb.password;
@@ -716,25 +719,45 @@ function approval() {
   if (smb) values.smb=smb;
   return values;
 }
+function isRsyncSite(site) {
+  return site.kind==="ssh" && /^ssh:\/\/[^@/]+@(?:[a-z0-9-]+\.)+rsync\.net(?::\d+)?\//i.test(site.address);
+}
 function activateSite(name,publicKey="") {
   const {kind,address,append}=siteProfile(name);
   const target={name,kind,address,append};
-  const getKey=kind==="ssh" && !publicKey;
+  const automatic=isRsyncSite(target);
+  const getKey=kind==="ssh" && !automatic && !publicKey;
   openEditor("Standort freigeben",`<form id="approveSite" class="edit-section">
     <h3>${esc(name)} · ${siteKinds[kind]}</h3>
     <code>${esc(address)}</code>
     ${kind==="local"?`<small>${localHint}</small>`:""}
     ${connectionHelp(kind,"custom",address)}
     ${kind==="smb"?smbFields(data.inventory?.[name]?.pending?"retry":"required"):""}
-    ${kind==="ssh"?`<p>Hinterlege den öffentlichen Schlüssel beim Hoster und prüfe dessen SSH-Hostschlüssel vor der Freigabe. Die erste unbekannte Hostkennung wird automatisch gespeichert.</p>
+    ${automatic?`<p>Das Profil ist gespeichert. Prüfe den Benutzer in der Adresse. Das Konto benötigt zur Einrichtung Passwortanmeldung und Schreibrechte für .ssh.</p>
+      <label>rsync.net-Passwort<input type="password" maxlength="512" id="rsyncPassword" required autocomplete="off"></label>
+      <label>Bestätigter SSH-Hostfingerabdruck<input id="rsyncFingerprint" placeholder="SHA256:…" required autocomplete="off"></label>
+      <small>Vom Anbieter unabhängig bestätigen lassen. Das Passwort wird nur zur Einrichtung verwendet. Der private Schlüssel bleibt auf der VM.</small>
+      <button type="button" class="outline" id="inspectKeys">Vorhandene Schlüssel prüfen</button>
+      <div id="keyReport" role="status"></div>`:kind==="ssh"?`<p>Hinterlege den öffentlichen Schlüssel beim Hoster und prüfe dessen SSH-Hostschlüssel vor der Freigabe. Die erste unbekannte Hostkennung wird automatisch gespeichert.</p>
       ${publicKey?siteCommand(publicKey):""}`:""}
     ${getKey?"":`<p>Prüfe die Adresse. Das Toolkit erstellt dort ein neues verschlüsseltes Repository${append?" im Append-only-Modus":""}. Bei laufender Automatik kann das Ziel ab dem nächsten Termin gesichert werden.</p>`}
     ${confirmPassword}
     <button class="primary">${getKey?"Öffentlichen Schlüssel abrufen":"Repository erstellen"}</button>
   </form>`);
+  function request(inspect=false) {
+    const payload={action:getKey?"sshKey":"targetAdd",...target,...approval()};
+    if (automatic) payload.rsync={password:$("rsyncPassword").value,fingerprint:$("rsyncFingerprint").value.trim(),inspect};
+    return payload;
+  }
+  if (automatic) $("inspectKeys").onclick=()=>{
+    if (!$("approveSite").reportValidity()) return;
+    const report=$("keyReport");
+    report.textContent="Schlüssel werden geprüft …";
+    runJob(request(true),job=>{report.innerHTML=keySummary(job.sshKeys);});
+  };
   $("approveSite").onsubmit=e=>{
     e.preventDefault();
-    runJob({action:getKey?"sshKey":"targetAdd",...target,...approval()},
+    runJob(request(),
       job=>getKey?activateSite(name,job.publicKey):toast("Standort aktiv. Sichere den Repository-Schlüssel separat und teste einen Restore."));
   };
 }

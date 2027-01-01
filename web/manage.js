@@ -8,27 +8,36 @@ const jobNames={external:"Externer Restore-Test",integrity:"Borg-Datenprüfung",
   enable:"Timer aktivieren",disable:"Timer pausieren",capacity:"Speichermessung"};
 const activeRequests=new Set();
 
+function keySummary(keys) {
+  return `<details open><summary>${keys.reused?"Standortschlüssel bereits vorhanden":keys.inspect?"Standortschlüssel noch nicht hinterlegt":"Standortschlüssel hinzugefügt"} · ${keys.otherCount} weitere Einträge</summary>
+    ${keys.fingerprint?"Standort · "+esc(keys.fingerprint)+"<br>":""}
+    ${keys.others.map(esc).join("<br>")}
+    <p>Bis zu 20 weitere Fingerabdrücke. Letzte Nutzung unbekannt. Vor dem Entfernen beim Anbieter andere Server und Notfallzugänge prüfen.</p></details>`;
+}
 function showJob(job) {
   const box=$("jobStatus");
   box.hidden=!job?.action;
   if (box.hidden) return;
   const failed=["error","interrupted"].includes(job.status);
   box.className=failed?"failed":job.status;
+  const title=job.inspect?"SSH-Schlüssel prüfen":jobNames[job.action];
   const note=failed?esc(job.message||"Details im Serverjournal für borg-toolkit-runner@*.service prüfen."):
     job.destination?"Ziel auf dem Server · "+esc(job.destination):date(job.end||job.start);
-  box.innerHTML=`<b>${jobNames[job.action]}${job.name?" · "+esc(job.name):""} · ${labels[job.status]}</b> ${note}`;
+  box.innerHTML=`<b>${title}${job.name?" · "+esc(job.name):""} · ${labels[job.status]}</b> ${note}`;
+  if(job.sshKeys) box.insertAdjacentHTML("beforeend",keySummary(job.sshKeys));
 }
 async function runJob(payload, complete) {
   const lane=["sourceAdd","targetAdd","sshKey"].includes(payload.action)?"setup":"default";
   if (activeRequests.has(lane)) return siteError("Ein Auftrag läuft bereits. Bitte das Ergebnis abwarten.");
   activeRequests.add(lane);
-  const modal=$("editor"), preview=payload.action==="preview";
+  const modal=$("editor"), inspect=payload.rsync?.inspect, preview=payload.action==="preview" || inspect;
   try {
     const response=await fetch("/api/action",{method:"POST",
       headers:{"Content-Type":"application/json","X-Borg-Toolkit":"1"},body:JSON.stringify(payload)});
     delete payload.current;
     delete payload.config;
     delete payload.smb;
+    delete payload.rsync;
     const job=await response.json();
     if (!response.ok) return siteError(job.error||"Auftrag konnte nicht gestartet werden.");
     if (!preview && modal.open) modal.close();
@@ -60,7 +69,7 @@ async function runJob(payload, complete) {
         if ($("mailPanel")) $("mailPanel").innerHTML=mailPanel();
       }
       if (status.status==="ok" && complete) complete(status);
-      if (preview && status.status!=="ok") siteError("Vorschau fehlgeschlagen. Prüfe Ziel und Serverjournal.");
+      if (preview && status.status!=="ok") siteError(inspect?(status.message||"Schlüsselliste konnte nicht geladen werden."):"Vorschau fehlgeschlagen. Prüfe Ziel und Serverjournal.");
       if (!preview && page!=="settings") await refresh();
       break;
     }

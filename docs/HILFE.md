@@ -6,7 +6,7 @@
 
 1. **Standorte → Quelle einrichten**. Wähle den Ordner, dessen Daten du sichern willst. Prüfe, ob die erwarteten Dateien vorhanden sind.
 2. **Standorte → Standort anlegen**. Wähle das Speicherziel, ordne die Quellen zu und speichere. Ein Entwurf allein erzeugt noch kein Backup.
-3. **Standort freigeben**. Prüfe Adresse und Zugriffsrechte, bevor du mit dem Webpasswort bestätigst. Bei SSH zuerst den öffentlichen Schlüssel hinterlegen. Sichere Borg-Passphrase und exportierten Schlüssel außerhalb des Servers.
+3. **Standort freigeben**. Prüfe Adresse und Zugriffsrechte, bevor du mit dem Webpasswort bestätigst. Bei rsync.net übernimmt das Toolkit die Einrichtung. Bei anderen SSH-Zielen zuerst den öffentlichen Schlüssel hinterlegen. Sichere Borg-Passphrase und exportierten Schlüssel außerhalb des Servers.
 4. **Backup starten**. Wähle zuerst ein einzelnes Ziel. Der manuelle Lauf behält alle Archive. Prüfe unter [Verlauf](#verlauf) Dateizahl und Originalgröße.
 5. [Eine Datei wiederherstellen](#restore) und mit dem Original vergleichen. Danach unter **Standorte** den Backup-Timer aktivieren.
 
@@ -84,7 +84,15 @@ Kopiere die vollständige SSH-Adresse aus dem Repository bei BorgBase in **Ziela
 
 Übernimm den zugewiesenen Host aus den Kontodaten. Beispiel mit Benutzer `12345`, Host `ch-s011.rsync.net`, Port `22` und Pfad `backup-server01`. Alternativ `12345@ch-s011.rsync.net:backup-server01` ins Feld **Benutzer** einfügen. Für jedes weitere Repository einen anderen relativen Pfad wählen. Das Toolkit verwendet auf `*.rsync.net` automatisch `borg14`.
 
-**Empfohlene Rechte für den Backup-Zugang** nach dem Hinterlegen des [öffentlichen Schlüssels](#ssh). Prüfe, ob der Anbieter die jeweilige Option für den Schlüssel oder das gesamte Konto setzt.
+### Automatische Einrichtung ab RC22
+
+1. Bei älteren Installationen auf der VM einmalig `sudo apt-get update && sudo apt-get install -y python3-paramiko` ausführen. Für die Einrichtung muss die Webfreigabe aktiv sein. Erlaube vorübergehend Passwortanmeldung und Schreiben in `.ssh` beim Anbieter.
+2. Standort speichern. Im Freigabedialog das **rsync.net-Kontopasswort** und den **SHA256-Fingerabdruck des SSH-Hosts** eintragen. Den Fingerabdruck über einen unabhängigen Kanal beim Anbieter bestätigen lassen, etwa über den Kundensupport. Bei Abweichung die Verbindung prüfen. Nur der bestätigte Host erhält das Passwort. Das separate **Webpasswort** autorisiert den Auftrag.
+3. **Vorhandene Schlüssel prüfen** liest per SFTP die Datei `.ssh/authorized_keys`. Die Ansicht zeigt die Anzahl weiterer erkannter Einträge und bis zu 20 SHA256-Fingerabdrücke. Sie ändert keine Schlüssel. Vergleiche bei Bedarf auf der jeweiligen VM mit `sudo ssh-keygen -lf /etc/borg-toolkit/ssh-keys/KENNUNG_ed25519.pub`. Die Liste belegt keine letzte Nutzung. Vor dem Entfernen beim Anbieter andere Server und Notfallzugänge prüfen. Das Toolkit löscht keine Schlüssel.
+4. **Repository erstellen** erzeugt ein Schlüsselpaar je Kennung oder verwendet das vorhandene. Nur der öffentliche Schlüssel wird bei Bedarf angehängt. Danach prüft das Toolkit eine neue SSH-Verbindung allein mit dem Schlüssel. Bei einem Fehler kann der Eintrag bereits vorhanden sein. Erneutes Einrichten mit derselben Kennung vermeidet doppelte Einträge. Nach erfolgreicher Einrichtung den Zugang einschränken.
+5. Der bestätigte Hostschlüssel liegt neben dem privaten Schlüssel auf der VM. Bei einem Hostschlüsselwechsel zuerst die Änderung beim Anbieter prüfen. Das Kontopasswort bleibt aus den gespeicherten Einstellungen und dem Export heraus.
+
+**Empfohlene Rechte nach erfolgreicher Einrichtung**. Prüfe, ob die jeweilige Option für den Schlüssel oder das gesamte Konto gilt.
 
 | Anzeige im Kundenbereich | Auswahl | Wirkung |
 |---|---|---|
