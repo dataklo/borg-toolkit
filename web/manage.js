@@ -353,7 +353,7 @@ function toolkitOptions() {
   if (last && (!update?.base || update.base===last.current)) rows.push({...last,base:last.current,label:"Zurück zur vorherigen Version · lokal"});
   if (update?.modified || !update?.choices) return rows;
   for (const item of update.choices) {
-    if (item.revision===update.base || item.revision===last?.revision) continue;
+    if (item.revision===update.base || rows.some(row=>row.revision===item.revision)) continue;
     rows.push({...item,base:update.base,label:item.revision===update.head?"Neuester Stand auf main":item.date});
   }
   return rows;
@@ -361,12 +361,14 @@ function toolkitOptions() {
 
 function chooseToolkit(latestOnly=false) {
   let rows=toolkitOptions();
-  if (latestOnly) rows=rows.filter(row=>row.revision===data.update?.head);
+  const head=data.update?.status==="available"?data.update.head:null;
+  if (latestOnly) rows=rows.filter(row=>row.revision===head);
+  if (!rows.length) return warn("Bitte erneut nach Toolkit-Updates suchen.");
   openEditor(latestOnly?"Neueste Toolkit-Version installieren":"Toolkit-Version auswählen",`<form class="edit-section" id="toolkitForm">
     <p>Installiert · ${esc(data.version)} · ${esc(rows[0].base.slice(0,10))}</p>
     <label>Zielversion<select id="toolkitRevision" required>
-      <option value="">Bitte auswählen</option>
-      ${rows.map((r,i)=>`<option value="${i}">${esc(r.version)} · ${esc(r.label)} · ${esc(r.revision.slice(0,10))}</option>`).join("")}
+      ${latestOnly?"":'<option value="">Bitte auswählen</option>'}
+      ${rows.map((r,i)=>`<option value="${i}" ${r.revision===head?"selected":""}>${esc(r.version)} · ${esc(r.label)} · ${esc(r.revision.slice(0,10))}</option>`).join("")}
     </select></label>
     <small>GitHub-Auswahl eine Stunde gültig. Die vorherige lokale Version ist auch offline verfügbar.</small>
     <p>Der Webdienst startet neu. Ältere Stände können Fehler enthalten oder neue Einstellungen nicht verstehen. Sichere die Konfiguration vor dem Wechsel. Archive und Systempakete bleiben unverändert.</p>

@@ -64,7 +64,8 @@ class TargetTests(unittest.TestCase):
         for change in (dict(address="/srv/../etc"), dict(upload=99), dict(keep=1, append=True),
                        dict(capacity=-1), dict(delay=0), dict(retries=100), dict(chunks="unsafe"),
                        dict(sources=[".."]), dict(at="15:12"), dict(unknown=1),
-                       dict(kind="ssh", address="ssh://user:password@host/backup")):
+                       dict(kind="ssh", address="ssh://user:password@host/backup"),
+                       dict(kind="ssh", address="ssh://user@host:65536/./backup")):
             with self.assertRaises(ValueError):
                 targets.validate({"a": {**targets.DEFAULT, "kind": "local", "address": "/test", **change}})
         for request in [dict(action="exec"), dict(action="backup", name="../x"),

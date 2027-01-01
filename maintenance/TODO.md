@@ -1,5 +1,10 @@
 # Maintenance · Borg Toolkit
 
+## RC16
+
+- [x] Neueste verfügbare Revision beim Update vorauswählen und die manuelle Wahl älterer Revisionen beibehalten.
+- [x] SSH-Endpunkte für Custom, Hetzner Storage Box, BorgBase mit Append-Only Access und rsync.net ergänzen. Eingaben beim SSH-Schlüsselabruf erhalten und Einrichtung in der README dokumentieren.
+
 ## RC15
 
 - [x] Verschlüsseltes Notfallarchiv, Import auf einem leeren Host, LUKS-Prüfung bei Installation und Import sowie Übertragung per HTTPS mit lokaler Freigabe.
@@ -16,7 +21,6 @@
 - [ ] Gefährliche Verwaltungsaktionen in den Einstellungen bündeln: „Standort entfernen“ aus der Standortansicht herausnehmen und oben einen klar markierten Bereich „Danger“ anbieten. Vor dem Zugriff auf diese Aktionen Passwort erneut abfragen und Löschungen zusätzlich verständlich beschreiben und bestätigen lassen.
 - [x] Dunkelmodus für die Weboberfläche ergänzen. Manuelle Auswahl in den Einstellungen anbieten und optional die Systemeinstellung des Browsers übernehmen; Auswahl dauerhaft und barrierearm mit ausreichendem Kontrast darstellen.
 - [ ] DNS-Namen bei HTTPS-Zertifikaten einfacher unterstützen: Beim selbst signierten Zertifikat einen zusätzlichen DNS-Namen als SAN eintragen lassen. Zusätzlich optional Let’s-Encrypt-Zertifikate per DNS-01 beziehen und automatisch erneuern können, ohne eingehende Ports 80 oder 443 freizugeben. Hetzner-DNS-API als erste DNS-Anbieterintegration vorsehen; API-Zugangsdaten sicher speichern und auf die nötigen DNS-Rechte begrenzen. Für interne Nutzung muss der DNS-Name im LAN zur VM auflösen. Passkey-Hostnamen an den konfigurierten Zertifikatsnamen binden.
-- [ ] SSH-Speicherziele mit Anbietervorlagen ergänzen: Auswahl „Custom“, „Hetzner Borg Base“, „BorgBase“ oder „rsync.net“. Bei „Custom“ das bisherige einzelne Feld für die vollständige SSH-Zieladresse unverändert beibehalten; nur bei den Anbietervorlagen separate Felder für Benutzer, Host, Port und Repository-Pfad anzeigen. Für Hetzner User (`u769126`), Host (`u769126.your-storagebox.de`), Port (`23`) und Speicherpfad (`./borg/borg-toolkit/repo`) vorausfüllen; alle Werte editierbar lassen. Beim BorgBase-Preset zusätzlich „Append-Only Access“ als Option anbieten und deutlich erklären: „These keys can't clean up old data.“ Die Vorlagen samt Einrichtungsschritten und Feldbeschreibungen anschließend im README dokumentieren, analog zur bestehenden Hetzner-Anleitung.
 - [ ] Geplante Integritätsprüfungen pro Repository ergänzen: `borg check` mit frei konfigurierbarem Intervall; die ressourcenintensive Datenprüfung mit `--verify-data` separat und optional planbar. Ergebnisse und Laufzeit in der Weboberfläche anzeigen und Parallelität mit Backups berücksichtigen.
 - [ ] S3/Rclone-Repository erst dann als erfolgreich melden, wenn ausstehende VFS-Cache-Schreibvorgänge nachweislich zum Remote abgeschlossen sind. Flush-/Uploadfehler erkennen und vor `prune` oder `compact` als Fehler behandeln.
 - [ ] Rclone-VFS-Cache pro S3-Ziel konfigurierbar begrenzen, insbesondere `--vfs-cache-max-size` und `--vfs-cache-min-free-space`; Werte validieren und Cache-Auslastung sowie Upload-Rückstand überwachen.

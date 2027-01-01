@@ -156,6 +156,88 @@ function removeSite(name) {
     runJob({action:"targetRemove",name,current:$("approvePassword").value},()=>toast("Standort entfernt. Repository-Daten wurden beibehalten."));
   };
 }
+const sshProviders={
+  hetzner:{label:"Hetzner Storage Box",suffix:".your-storagebox.de",user:"u769126",port:"23",path:"./borg/borg-toolkit/repo",
+    hint:"Benutzer und Host mit der Storage Box abgleichen. Für Borg den SSH-Zugang auf Port 23 aktivieren.",
+    key:"Hinterlege den öffentlichen Schlüssel bei deiner Hetzner Storage Box."},
+  borgbase:{label:"BorgBase",suffix:".repo.borgbase.com",user:"",port:"22",path:"./repo",
+    hint:"Trage die Repository-ID als Benutzer ein und vergleiche die Adresse mit der SSH-URL von BorgBase.",
+    key:"Füge den Schlüssel bei BorgBase hinzu und weise ihn dem Repository mit den gewünschten Rechten zu."},
+  rsync:{label:"rsync.net",suffix:".rsync.net",user:"",port:"22",path:"./borg/borg-toolkit/repo",
+    hint:"Benutzer und SSH-Host aus den rsync.net-Zugangsdaten übernehmen. Den vorgeschlagenen Host prüfen.",
+    key:"Hinterlege den öffentlichen Schlüssel in den SSH-Zugangsdaten bei rsync.net."}
+};
+
+// Keep the original URL as the only stored connection field, including for JSON profiles.
+function sshEditor(locked,site,draft) {
+  const provider=$("sshProvider"), address=$("address"), user=$("sshUser"), host=$("sshHost");
+  const port=$("sshPort"), path=$("sshPath"), fields=$("sshFields");
+  const saved=draft?.endpoints||{};
+  let active="";
+  if (draft) address.value=saved.custom??address.value;
+  if (!draft && !locked && site.kind==="ssh") {
+    const match=site.address.match(/^ssh:\/\/([^@]+)@([^:]+):(\d+)\/(\.\/.+)$/);
+    if (match) {
+      const preset=Object.keys(sshProviders).find(id=>match[2].endsWith(sshProviders[id].suffix));
+      if (preset) {
+        provider.value=preset;
+        saved[preset]={user:match[1],host:match[2],port:match[3],path:match[4]};
+      }
+    }
+  }
+  function remember() {
+    if (active) saved[active]={user:user.value,host:host.value,port:port.value,path:path.value};
+    else saved.custom=address.value;
+    return saved;
+  }
+  function compose() {
+    const name=user.value.trim(), server=host.value.trim(), folder=path.value.trim();
+    const fullPath=folder.startsWith("/")?folder:folder.startsWith("./")?"/"+folder:"/./"+folder;
+    user.setCustomValidity(/^\w[\w.-]*$/.test(name)?"":"SSH-Benutzernamen ohne @ eintragen.");
+    host.setCustomValidity(/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(server)?"":"Nur den Hostnamen ohne Benutzer, Port oder Pfad eintragen.");
+    port.setCustomValidity(/^[1-9]\d{0,4}$/.test(port.value)?"":"Port als Zahl von 1 bis 65535 eingeben.");
+    const url=`ssh://${name}@${server}:${port.value}${fullPath}`;
+    const valid=/^[\w./~-]+$/.test(folder) && !folder.split("/").includes("..") && /[^./]/.test(folder);
+    path.setCustomValidity(!valid?"Repository-Pfad ohne Leerzeichen und ohne .. eintragen.":url.length>512?"Zieladresse zu lang.":"");
+    address.value=name && server && port.value && folder?url:"";
+  }
+  function show() {
+    const kind=$("kind").value, ssh=kind==="ssh";
+    $("sshProviderLabel").hidden=!ssh || locked;
+    const next=ssh && !locked && provider.value!=="custom"?provider.value:"";
+    const preset=sshProviders[next];
+    if (active!==next) {
+      remember();
+      active=next;
+      if (preset) {
+        const values=saved[next]||preset;
+        user.value=values.user;
+        host.value=values.host??(user.value?user.value+preset.suffix:"");
+        port.value=values.port;
+        path.value=values.path;
+      } else address.value=saved.custom;
+    }
+    fields.hidden=fields.disabled=!preset;
+    address.readOnly=locked || Boolean(preset);
+    address.placeholder=preset?"Wird aus den Angaben oben erstellt":addresses[kind][0];
+    $("borgbaseAccess").hidden=next!=="borgbase";
+    $("addressHelp").textContent=preset?.hint || (data.webSetup && kind==="local"?localHint:addresses[kind][1]);
+    $("keyHint").textContent=preset?.key || "Hinterlege den öffentlichen Schlüssel beim SSH-Anbieter, bevor du den Standort freigibst.";
+    if (preset) {
+      let generated=user.value?user.value+preset.suffix:"";
+      user.oninput=()=>{
+        const updated=user.value.trim()?user.value.trim()+preset.suffix:"";
+        if (!host.value || host.value===generated) host.value=updated;
+        generated=updated;
+      };
+      compose();
+    }
+  }
+  fields.oninput=compose;
+  provider.onchange=show;
+  return {show,remember};
+}
+
 function editSite(name="",clone=false,pane="target",draft=null) {
   const existing=name&&!clone;
   const s=name?{...siteProfile(name)}:{...defaultSite};
@@ -173,10 +255,24 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     <div class="edit-section" data-section="target">
       <div class="edit-row"><label>Kennung<input required id="siteName" maxlength="96" placeholder="z. B. archiv-berlin" value="${existing?esc(name):""}" ${existing?"readonly":""}></label>
         <label>Zieltyp<select id="kind">${options(types,s.kind)}</select></label></div>
+      <label id="sshProviderLabel" hidden>SSH-Endpunkt<select id="sshProvider">
+        <option value="custom">Custom</option>
+        ${Object.entries(sshProviders).map(([id,p])=>`<option value="${id}">${esc(p.label)}</option>`).join("")}
+      </select></label>
+      <fieldset id="sshFields" class="edit-row" hidden disabled>
+        <label>Benutzer<input id="sshUser" autocomplete="off" maxlength="128" required></label>
+        <label>Host<input id="sshHost" autocomplete="off" maxlength="253" required></label>
+        <label>SSH-Port<input id="sshPort" type="number" min="1" max="65535" required></label>
+        <label>Repository-Pfad<input id="sshPath" maxlength="512" required></label>
+      </fieldset>
       <label id="addrLabel">Zieladresse<input id="address" maxlength="512" value="${esc(s.address)}" ${locked?"readonly":""}></label>
       <small id="addressHelp"></small>
-      <div id="sshKeyHelp" class="info" hidden><b>Für Hetzner Storage Box</b>
-        <p>Schlüssel abrufen und in Hetzner Robot bei der Storage Box hinterlegen. Dafür muss die Box noch nicht im Toolkit angelegt sein.</p>
+      <div id="borgbaseAccess" hidden>
+        <label class="tick"><input id="borgbaseAppend" type="checkbox"> Append-Only Access</label>
+        <small>These keys can't clean up old data. Aktiviere dieses Recht auch für den Schlüssel bei BorgBase. Im Toolkit entfällt die Archivbereinigung.</small>
+      </div>
+      <div id="sshKeyHelp" class="info" hidden><b>SSH-Schlüssel</b>
+        <p id="keyHint"></p>
         <button type="button" class="outline" id="getSshKey">Öffentlichen SSH-Schlüssel abrufen</button>
       </div>
       <div class="edit-row"><label>Standort oder Anbieter<input id="location" maxlength="64" placeholder="z. B. Frankfurt" value="${esc(s.location)}"></label>
@@ -191,7 +287,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
         <label id="dayLabel">Tag<select id="day"></select></label>
         <label id="timeLabel">Uhrzeit (${esc(data.timezone||"Server")})<input type="time" required step="900" id="at" value="${s.at}"></label>
         <label id="minuteLabel">Minute<select id="minute">${options({"00":"00",15:"15",30:"30",45:"45"},s.at.slice(3))}</select></label></div>
-      <div id="weekdays">${weekdays.map((day,i)=>`<label class="tick"><input type="checkbox" value="${i+1}" ${s.days.includes(i+1)?"checked":""}>${day.slice(0,2)}</label>`).join("")}</div>
+      <div id="weekdays">${weekdays.map((day,i)=>`<label class="tick"><input type="checkbox" id="weekday${i+1}" value="${i+1}" ${s.days.includes(i+1)?"checked":""}>${day.slice(0,2)}</label>`).join("")}</div>
       <small id="whenHelp"></small>
       <label>Wenn der vorherige Lauf noch aktiv ist<select id="overlap">${options({queue:"Einen Lauf direkt danach nachholen",skip:"Verpassten Termin verwerfen"},s.overlap)}</select></label>
       <small>Mehrere verpasste Termine werden zu einem Nachlauf zusammengefasst. Ein laufendes Backup wird nie abgebrochen.</small>
@@ -263,15 +359,17 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     for (const field of $("sourceList").querySelectorAll("input[type=checkbox]"))
       field.checked=draft.sources.includes(field.value);
   }
+  const ssh=sshEditor(locked,s,draft);
   $("getSshKey").onclick=()=>{
     const id=$("siteName").value.trim();
-    const saved={fields:Object.fromEntries([...$("siteForm").elements].filter(field=>field.id).map(field=>
+    const keyHint=esc($("keyHint").textContent);
+    const saved={endpoints:ssh.remember(),fields:Object.fromEntries([...form.querySelectorAll("input[id],select[id],textarea[id]")].map(field=>
       [field.id,field.type==="checkbox"?field.checked:field.value])),
       sources:[...$("sourceList").querySelectorAll("input:checked")].map(field=>field.value)};
     if (!/^[\w][\w.-]{0,95}$/.test(id) || id==="__proto__")
       return siteError("Zuerst eine gültige Standortkennung eintragen.");
-    openEditor("SSH-Schlüssel für Hetzner",`<form id="sshKeyForm" class="edit-section">
-      <p>Der Schlüssel wird unter dieser Standortkennung erzeugt. Du kannst ihn jetzt in Hetzner Robot hinterlegen, bevor du die Storage Box im Toolkit speicherst.</p>
+    openEditor("SSH-Schlüssel abrufen",`<form id="sshKeyForm" class="edit-section">
+      <p>Der Schlüssel gehört zur Standortkennung ${esc(id)}. ${keyHint}</p>
       ${confirmPassword}
       <button class="primary">Schlüssel anzeigen</button>
       </form>`);
@@ -279,7 +377,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       e.preventDefault();
       runJob({action:"sshKey",kind:"ssh",name:id,current:$("approvePassword").value},job=>{
         openEditor("Öffentlicher SSH-Schlüssel",`<div class="edit-section">
-          <p>Bei Hetzner Robot unter der Storage Box den Schlüssel hinzufügen. Danach kannst du die Adresse im Standortformular eintragen und speichern.</p>
+          <p>${keyHint}</p>
           ${siteCommand(job.publicKey)}
           <button type="button" class="primary" id="backSite">Zurück zum Standort</button>
           </div>`);
@@ -299,8 +397,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
   }
   function connection() {
     const kind=$("kind").value;
-    $("address").placeholder=addresses[kind][0];
-    $("addressHelp").textContent=data.webSetup && kind==="local"?localHint:addresses[kind][1];
+    ssh.show();
     $("address").required=kind!=="native";
     $("addrLabel").hidden=kind==="native";
     $("rateLabel").hidden=!["ssh","native"].includes(kind);
@@ -320,7 +417,12 @@ function editSite(name="",clone=false,pane="target",draft=null) {
   let generation=0;
   function clearPreview() {generation++; result.hidden=true;}
   ruleKeys.forEach(k=>$(k).oninput=clearPreview);
+  $("borgbaseAppend").onchange=()=>{
+    $("append").checked=$("borgbaseAppend").checked;
+    $("append").onchange();
+  };
   $("append").onchange=$("protect").onchange=()=>{
+    $("borgbaseAppend").checked=$("append").checked;
     clearPreview();
     const protectedRepo=$("append").checked||$("protect").checked||Boolean(locked&&data.inventory[name].protected);
     for(const k of ruleKeys) {
@@ -358,8 +460,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     schedule(preset==="remote"?7:1);
     packing();
   };
-  schedule(s.day); connection(); packing(); $("append").onchange(); $("allSources").onchange();
-  if (draft) {schedule($("day").value); connection(); packing(); $("append").onchange(); $("allSources").onchange();}
+  schedule(draft?.fields.day||s.day); connection(); packing(); $("append").onchange(); $("allSources").onchange();
   $("siteForm").onsubmit=async e=>{
     e.preventDefault();
     const id=$("siteName").value.trim();

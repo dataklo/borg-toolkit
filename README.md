@@ -75,7 +75,7 @@ Die VM speichert die SMTP-Konfiguration einschließlich Passwort unter `/etc/bor
 
 ## Version auswählen und zurückwechseln ab RC5
 
-Unter **Systemcheck → Borg Toolkit → Nach Updates suchen** prüfst du den GitHub-Hauptzweig. Unter **Version auswählen** wählst du den neuesten Stand oder eine bestimmte frühere Revision anhand von Version, Datum und Git-Kürzel. Die Auswahl zeigt kompatible Stände mit Web-Updater unter den letzten 30 Hauptzweig-Commits. RC4 und ältere Versionen haben keinen Web-Updater und sind ausgeschlossen. Gibt es keinen anderen kompatiblen Stand, erscheint nur die Prüfung.
+Unter **Systemcheck → Borg Toolkit → Nach Updates suchen** prüfst du den GitHub-Hauptzweig. Ist ein Update verfügbar, öffnet **Auf neueste Version aktualisieren** ab RC16 direkt die Bestätigung mit dem neuesten kompatiblen Stand von `main`. **Andere Version wählen** öffnet die vollständige Liste mit Version, Datum und Git-Kürzel. Änderst du die Auswahl, bestätige den Zielstand erneut. Ohne neues Update kannst du über **Version auswählen** zu einer früheren Revision wechseln. Die Auswahl zeigt kompatible Stände mit Web-Updater unter den letzten 30 Hauptzweig-Commits. RC4 und ältere Versionen haben keinen Web-Updater und sind ausgeschlossen. Gibt es keinen anderen kompatiblen Stand, erscheint nur die Prüfung.
 
 1. Sichere vorab die Konfiguration. Prüfe den Zielstand und bestätige mit Webpasswort und Häkchen. Der Dienst akzeptiert eine GitHub-Auswahl für eine Stunde und prüft erneut, ob sich `main` verändert hat. Eine Installation erfolgt nur auf deinen Auftrag. Du kannst beliebig lange beim gewählten Stand bleiben.
 2. Während des Wechsels sind Backups gesperrt. Der Webdienst startet neu. Melde dich anschließend erneut an und prüfe den Auftragsstatus. Bei fehlgeschlagener Aktivierung versucht der Dienst automatisch, die bisherige Fassung wieder zu starten.
@@ -141,6 +141,22 @@ sudo /opt/borg-toolkit/update.sh --install-packages system
 - Borg dedupliziert immer pro Repository. Die mittlere Größe der Datenblöcke lässt sich auf ca. 2 MiB (Standard), 512 KiB oder 128 KiB einstellen. Feinere Blöcke können bei kleinen Änderungen helfen und erhöhen den Bedarf an RAM und Metadaten. Ein Wechsel kann zunächst zusätzlichen Platz kosten.
 
 ![Profil eines monatlichen Archivziels](docs/profil.png)
+
+### SSH-Endpunkte ab RC16
+
+Unter **Standorte → Standort anlegen → Zieltyp → SSH / Borg-Host** erscheint **SSH-Endpunkt**. Mit **Custom** bleibt das einzelne Feld für die vollständige SSH-Adresse erhalten. Mit einer Anbietervorlage bearbeitest du Benutzer, Host, Port und Repository-Pfad separat. Prüfe vor dem Speichern die daraus gebildete Zieladresse.
+
+| Vorlage | Benutzer | Vorgeschlagener Host | Port | Repository-Pfad |
+|---|---|---|---:|---|
+| Hetzner Storage Box | `u769126` als Vorgabe | `u769126.your-storagebox.de` | 23 | `./borg/borg-toolkit/repo` |
+| BorgBase | Repository-ID | `<ID>.repo.borgbase.com` | 22 | `./repo` |
+| rsync.net | Kontokennung | `<Benutzer>.rsync.net` | 22 | `./borg/borg-toolkit/repo` |
+
+1. Trage eine eindeutige Standortkennung ein. Mit **Öffentlichen SSH-Schlüssel abrufen** kannst du den Schlüssel schon vor dem Speichern beim Anbieter hinterlegen. Über **Zurück zum Standort** gelangst du zu deinen Eingaben.
+2. Gleiche die Angaben mit den Zugangsdaten des Anbieters ab. Bei Hetzner SSH auf Port 23 aktivieren. Bei BorgBase die Repository-ID aus der SSH-Adresse übernehmen. Bei rsync.net den zugewiesenen Servernamen prüfen. Der vorgeschlagene Host folgt dem Benutzer, bis du den Host selbst änderst.
+3. Pfade mit `./` beziehen sich auf das SSH-Home. Für Hetzner ergibt sich zum Beispiel `ssh://u769126@u769126.your-storagebox.de:23/./borg/borg-toolkit/repo`. Ein Pfad mit führendem `/` ist absolut.
+4. Bei BorgBase kannst du **Append-Only Access** wählen. Das Toolkit deaktiviert damit die Bereinigung für dieses Ziel. Weise dem Schlüssel zusätzlich bei BorgBase das entsprechende Zugriffsrecht zu. Diese Schlüssel können alte Daten nicht bereinigen. Für die spätere Bereinigung brauchst du einen gesonderten Zugang mit Löschrechten.
+5. Speichere den Standort und prüfe vor der Freigabe den SSH-Hostschlüssel. Die Webfreigabe erstellt ein neues Repository. Für ein bereits initialisiertes Repository verwende `sudo /opt/borg-toolkit/bin/activate.sh NAME --existing`. Bei freigegebenen Zielen bleiben Adresse und Append-only-Einstellung gesperrt.
 
 ### Wie viel ist tatsächlich gesichert?
 

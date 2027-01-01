@@ -65,6 +65,10 @@ def validate(sites):
                 and (kind != "smb" or addr.rsplit("/", 1)[-1] != "."),
                 f"{name} · Zieladresse prüfen. Keine Passwörter in der Adresse.")
         if addr:
+            if kind == "ssh":
+                server = addr.split("/", 3)[2]
+                require(":" not in server or int(server.rsplit(":", 1)[1]) <= 65535,
+                        f"{name} · SSH-Port muss zwischen 1 und 65535 liegen.")
             dest = (kind, addr.rstrip("/"))
             require(dest not in addresses, f"{name} · Adresse bereits verwendet.")
             addresses.add(dest)

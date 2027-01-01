@@ -65,8 +65,31 @@ def main(work, playwright):
     page.click('nav a[href="#sites"]')
     page.click("#addSite")
     page.fill("#siteName", "hetzner")
+    assert page.is_hidden("#sshProvider")
     page.select_option("#kind", "ssh")
+    assert page.input_value("#sshProvider") == "custom"
+    assert page.is_hidden("#sshFields") and page.is_editable("#address")
     page.fill("#address", "ssh://u123@u123.your-storagebox.de:23/./")
+    page.select_option("#sshProvider", "hetzner")
+    assert page.input_value("#address") == "ssh://u769126@u769126.your-storagebox.de:23/./borg/borg-toolkit/repo"
+    assert not page.is_editable("#address")
+    page.fill("#sshUser", "u123")
+    assert page.input_value("#sshHost") == "u123.your-storagebox.de"
+    page.fill("#sshPath", "./borg/helsinki")
+    page.fill("#sshPort", "65536")
+    assert not page.locator("#siteForm").evaluate("form=>form.checkValidity()")
+    page.fill("#sshPort", "23")
+    page.select_option("#sshProvider", "rsync")
+    page.fill("#sshUser", "12345")
+    page.fill("#sshHost", "de01.rsync.net")
+    page.fill("#sshUser", "12346")
+    page.fill("#sshPath", "borg/test")
+    assert page.input_value("#address") == "ssh://12346@de01.rsync.net:22/./borg/test"
+    page.select_option("#sshProvider", "hetzner")
+    assert page.input_value("#sshPath") == "./borg/helsinki"
+    for width in (320, 1360):
+        page.set_viewport_size(dict(width=width, height=920))
+        assert page.locator("#editor").evaluate("el=>el.scrollWidth<=el.clientWidth")
     page.fill("#location", "Nürnberg")
     def ssh_key(route):
         request=route.request.post_data_json
@@ -84,10 +107,26 @@ def main(work, playwright):
     page.click("#backSite")
     assert page.locator("#editor").is_visible()
     assert page.input_value("#siteName")=="hetzner"
-    assert page.input_value("#address")=="ssh://u123@u123.your-storagebox.de:23/./"
+    assert page.input_value("#sshProvider")=="hetzner"
+    assert page.input_value("#address")=="ssh://u123@u123.your-storagebox.de:23/./borg/helsinki"
     assert page.input_value("#location")=="Nürnberg"
-    page.keyboard.press("Escape")
     page.unroute("**/api/action",ssh_key)
+    page.select_option("#sshProvider", "custom")
+    assert page.input_value("#address")=="ssh://u123@u123.your-storagebox.de:23/./"
+    assert page.is_editable("#address")
+    page.select_option("#sshProvider", "borgbase")
+    page.fill("#siteName", "borgbase")
+    page.fill("#sshUser", "myrepo")
+    page.check("#borgbaseAppend")
+    page.click("[data-pane=retention]")
+    assert page.is_checked("#append") and page.is_disabled("#keepWeekly")
+    page.click("#saveSite")
+    page.wait_for_selector("[data-edit=borgbase]")
+    saved = state.preferences()["sites"]["borgbase"]
+    assert saved["address"] == "ssh://myrepo@myrepo.repo.borgbase.com:22/./repo" and saved["append"]
+    page.click("[data-edit=borgbase]")
+    assert page.input_value("#sshProvider")=="borgbase" and page.is_checked("#borgbaseAppend")
+    page.keyboard.press("Escape")
     page.click("#addSite")
     page.fill("#siteName", "vault")
     page.select_option("#kind", "smb")
@@ -153,7 +192,7 @@ def main(work, playwright):
     catalog = dict(status="ready", time=now, expires=now+3600, id="a"*32,
                    installed=dict(borgbackup="1.2.4"), candidate="1.4.0", held=[],
                    plans=dict(tools=plan, system=plan), reboot=True)
-    update=dict(base="a"*40,head="b"*40,choices=[
+    update=dict(status="available", time=now, base="a"*40,head="b"*40,choices=[
         dict(version="2.0.0-rc.7",revision="b"*40,date="2026-03-10"),
         dict(version="2.0.0-rc.6",revision="c"*40,date="2026-03-08")])
     state.atomic(state.JOURNAL, dict(state.read_status(), packages=catalog, update=update,
@@ -169,9 +208,22 @@ def main(work, playwright):
 
     page.route("**/api/action", installation)
     page.click('nav a[href="#checks"]')
+    page.click("[data-toolkit-latest]")
+    assert page.locator("#toolkitRevision option").count() == 1
+    assert "bbbbbbbbbb" in page.locator("#toolkitRevision option:checked").inner_text()
+    assert page.is_disabled("#toolkitApply")
+    page.fill("#approvePassword",password)
+    page.check("#toolkitConfirm")
+    with page.expect_request("**/api/action") as sent:
+        page.route("**/api/action", lambda route: route.fulfill(status=409,json={"error":"Test"}), times=1)
+        page.click("#toolkitApply")
+    req = sent.value.post_data_json
+    assert req["action"]=="installToolkit" and req["revision"]=="b"*40 and req["base"]=="a"*40
+    page.wait_for_selector("#siteError:visible")
+    page.keyboard.press("Escape")
     page.click("[data-toolkit]")
     assert page.locator("#toolkitRevision option").count() == 4
-    page.select_option("#toolkitRevision", "1")
+    assert page.input_value("#toolkitRevision") == "1"
     assert page.is_disabled("#toolkitApply")
     page.check("#toolkitConfirm")
     assert page.is_enabled("#toolkitApply")
