@@ -80,6 +80,7 @@ def run(action, **args):
 
 
 initial = read("status")
+assert initial["encryptedStorage"]
 assert initial["webSetup"] and not initial["sources"] and not initial["repos"]
 assert initial["timer"]["status"] != "active"
 folder = Path(tempfile.mkdtemp(dir="/srv"))

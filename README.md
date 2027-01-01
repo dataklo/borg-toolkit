@@ -2,6 +2,8 @@
 
 ## Ubuntu Server 26.04 LTS Minimal mit einem Befehl installieren
 
+**Ab RC15 vor der Installation** im Ubuntu-Installer die LVM-Gruppe mit LUKS verschlüsseln und die Entsperrphrase außerhalb der VM verwahren. Die VM muss nach einem Neustart entsperrt werden. [Datenschutz und Wiederherstellung](#notfallarchiv)
+
 Auf einer **frischen VM** als Benutzer mit `sudo` ausführen. Der Befehl aktualisiert die Paketlisten, führt `apt-get upgrade` aus, installiert curl, CA-Zertifikate und Git und lädt den aktuellen Stand von `main` über HTTPS. Danach startet die Installation mit Weboberfläche. Prüfe vorab, dass du dem heruntergeladenen Code vertraust. Er läuft als root.
 
 ```bash
@@ -30,6 +32,8 @@ Die Systemplatte enthält **keinen eingeplanten Platz für lokale Repositories o
 ## Funktionsumfang
 
 Verschlüsselte Backups mit Borg 1.x für einen Linux-Server. Das Toolkit sichert lokale Verzeichnisse und eingebundene SMB- oder NFS-Quellen auf ein oder mehrere Ziele. Es unterstützt lokale Borg-Repositories, SSH, SMB, NFS und experimentell rclone-Mounts. E-Mail, Telegram und ntfy sind optional.
+
+Unter **Einstellungen → Darstellung** wählst du Hell, Dunkel oder die Systemeinstellung. Die Auswahl wird für diesen Browser gespeichert und gilt auch für die Anmeldung. Unter **Einstellungen → Notfallarchiv** kannst du die [verschlüsselte Komplettkonfiguration übertragen](#notfallarchiv).
 
 Während eines laufenden Backups zeigt das Dashboard ab RC14 eine geschätzte Endzeit. Die Prognose nutzt die letzten erfolgreichen Laufzeiten je Ziel und berücksichtigt die parallelen Jobs. Sie wird nach jedem Status-Update neu berechnet. Für Ziele ohne erfolgreichen Vergleichslauf ist noch keine Prognose möglich; bei deutlich längeren Läufen wird sie als unsicher markiert.
 
@@ -67,7 +71,7 @@ Unter **Einstellungen → E-Mail-Benachrichtigungen → SMTP einrichten** kannst
 
 Fehlerberichte umfassen fehlgeschlagene Backups, Integritätsprüfungen, Restore-Tests und ausgewählte Webaufträge. Die Überwachung meldet neu erkannte Ausfälle von Quellen und Zielen, wenn **Meldungen der Überwachung** aktiv ist. Erfolgsberichte allein lösen keine E-Mail aus. Nachrichten können Server-, Archiv- und Standortnamen enthalten. Ein fehlgeschlagener Mailversand ändert das Ergebnis der Sicherung nicht. Es gibt keine lokale Mailwarteschlange. Für einen Ausfall der gesamten VM brauchst du externe Überwachung.
 
-Die VM speichert die SMTP-Konfiguration einschließlich Passwort unter `/etc/borg-toolkit/smtp.json` mit Modus 600. Die Datei ist vom JSON- und Notfallexport ausgenommen. Bewahre die Zugangsdaten separat auf. Das SMTP-Passwort wird beim Bearbeiten mit leerem Passwortfeld beibehalten, solange Server, Port, Verschlüsselung und Benutzer gleich bleiben.
+Die VM speichert die SMTP-Konfiguration einschließlich Passwort unter `/etc/borg-toolkit/smtp.json` mit Modus 600. Das verschlüsselte Notfallarchiv enthält diese Datei. Der JSON-Profilexport lässt sie aus. Das SMTP-Passwort wird beim Bearbeiten mit leerem Passwortfeld beibehalten, solange Server, Port, Verschlüsselung und Benutzer gleich bleiben.
 
 ## Version auswählen und zurückwechseln ab RC5
 
@@ -132,7 +136,7 @@ sudo /opt/borg-toolkit/update.sh --install-packages system
 - Unter **Standorte** lassen sich Ziele anlegen, duplizieren, pausieren, bearbeiten und aus dem Toolkit entfernen. Das Entfernen löscht nur die Zielkonfiguration. Archive bleiben auf dem Speicher erhalten. Pro Ziel wählst du Quellen, Zeitplan, Kompression, Blockgröße für die Deduplizierung, Aufbewahrung, SSH-Upload-Limit, Kapazität und Wiederholungsversuche.
 - Nach `install.sh --web` kannst du in **Quelle einrichten** lokale Verzeichnisse, SMB und NFS hinzufügen. Wähle auf der Zielkarte **Standort freigeben** für lokale, SMB-, NFS- und SSH-Ziele. Bestätige jede neue Verbindung mit dem Webpasswort. Bei SSH den öffentlichen Schlüssel schon im Standortformular abrufen und beim Anbieter hinterlegen. Bei Hetzner kannst du so zuerst den Schlüssel in Robot eintragen und danach die Storage Box im Toolkit anlegen. Der private SSH-Schlüssel bleibt auf dem Server. Der lokale Auftragsdienst erstellt das verschlüsselte Repository und exportiert dessen Schlüssel.
 - Ohne Webfreigabe und für das experimentelle rclone-Ziel bleibt die einmalige Freigabe mit `sudo /opt/borg-toolkit/bin/activate.sh NAME` möglich. Bei SSH den Hostschlüssel vor der ersten Verbindung prüfen.
-- **Exportieren** und **Importieren** nutzen ein versioniertes JSON mit Webeinstellungen sowie Standortprofilen. Der Import zeigt eine Vorschau. Gleichnamige Profile werden aktualisiert, andere bleiben erhalten. Die Zieladresse und der Nur-Anhängen-Modus freigegebener Ziele sind gesperrt. Quellpfade, Zugangsdaten, private Schlüssel und Hooks bleiben im separaten [Notfallarchiv](#notfallarchiv).
+- **Profile exportieren** und **Profile importieren** nutzen ein versioniertes JSON mit Webeinstellungen sowie Standortprofilen. Der Import zeigt eine Vorschau. Gleichnamige Profile werden aktualisiert, andere bleiben erhalten. Die Zieladresse und der Nur-Anhängen-Modus freigegebener Ziele sind gesperrt. Quellpfade, Zugangsdaten, private Schlüssel und Hooks bleiben im separaten [Notfallarchiv](#notfallarchiv).
 - Der Standortdialog bietet Vorlagen für schnelle tägliche Sicherungen, ein Wochenprofil und ein kompaktes Monatsarchiv. Unter **Einstellungen** wird die Standardkompression für Ziele ohne eigenen Wert festgelegt.
 - Borg dedupliziert immer pro Repository. Die mittlere Größe der Datenblöcke lässt sich auf ca. 2 MiB (Standard), 512 KiB oder 128 KiB einstellen. Feinere Blöcke können bei kleinen Änderungen helfen und erhöhen den Bedarf an RAM und Metadaten. Ein Wechsel kann zunächst zusätzlichen Platz kosten.
 
@@ -195,7 +199,7 @@ sudo ./bin/web-access.sh self-signed
 sudo ./bin/web-access.sh reset
 ```
 
-`reset` beendet alle Sitzungen und gibt einen neuen Einmalcode aus. Die Backup-Konfiguration bleibt erhalten. Bei einem Upgrade von RC3 wird das bisherige Passwort aus `/etc/borg-toolkit/web.password` einmalig als Einrichtungscode übernommen. Nach der Einrichtung ist die alte Klartextdatei überflüssig. Passwort-Hash und TLS-Material liegen unter `/var/lib/borg-toolkit-web/private`. Sie sind von Profil- und Notfallexporten ausgenommen.
+`reset` beendet alle Sitzungen und gibt einen neuen Einmalcode aus. Die Backup-Konfiguration bleibt erhalten. Bei einem Upgrade von RC3 wird das bisherige Passwort aus `/etc/borg-toolkit/web.password` einmalig als Einrichtungscode übernommen. Nach der Einrichtung ist die alte Klartextdatei überflüssig. Passwort-Hash und TLS-Material liegen unter `/var/lib/borg-toolkit-web/private`. Das verschlüsselte Notfallarchiv enthält beides, das Profil-JSON enthält keines von beiden.
 
 ### Rechte des Webzugangs
 
@@ -517,7 +521,7 @@ Für einen geführten Notfall-Flow (Config import + Key-Check + Restore-Start):
 ```bash
 sudo /opt/borg-toolkit/disaster-recovery.sh
 # optional direkt mit Config-Archiv
-sudo /opt/borg-toolkit/disaster-recovery.sh /pfad/config-export.tar.gz
+sudo /opt/borg-toolkit/disaster-recovery.sh /pfad/config-export.btk
 ```
 
 ## Restore + Config-Wiederherstellung
@@ -529,7 +533,7 @@ sudo /opt/borg-toolkit/restore.sh
 
 Mit direkter Config-Wiederherstellung (vor dem Restore):
 ```bash
-sudo /opt/borg-toolkit/restore.sh --config-archive /pfad/config-export.tar.gz
+sudo /opt/borg-toolkit/restore.sh --config-archive /pfad/config-export.btk
 ```
 
 Config auf USB-Stick exportieren:
@@ -698,19 +702,53 @@ Der Assistent löscht ausschließlich die Konfiguration. Daten und Schlüssel bl
 
 ## Notfallarchiv
 
-Aktuelle Toolkit-Konfiguration als **vollständiges Recovery-Backup** exportieren (inkl. Passphrase, SSH-Keys, Webprofilen und Repo-Keys):
+Ab RC15 ist das Notfallarchiv eine verschlüsselte Datei mit der Endung `.btk`. Der Profil-Export unter **Standorte** bleibt eine separate JSON-Datei für den Austausch einzelner Profile. Behandle auch die darin enthaltenen Adressen und Kennungen vertraulich.
+
+### Auf dem bisherigen Host sichern
+
+1. Warte, bis Sicherungen und Wartungsaufträge abgeschlossen sind. Ändere während des Exports keine Einstellungen.
+2. Öffne **Einstellungen → Notfallarchiv → Exportieren**. Starte über PuTTY `sudo /opt/borg-toolkit/bin/configctl.sh export-web`. Wähle eine **eigene Wiederherstellungsphrase**, am besten zufällig im Passwortmanager erzeugt. Die Phrase wird verdeckt eingelesen. Bewahre sie außerhalb der VM getrennt von der Datei auf. Ohne sie kann das Toolkit das Paket nicht öffnen.
+3. Bestätige im Browser mit dem Webpasswort und lade das Paket innerhalb von zehn Minuten einmal herunter. Bewahre die beim Export angezeigte SHA-256-Prüfsumme getrennt auf. Bei abgebrochenem Download erneut exportieren. Der Webdienst prüft die Frist beim Abruf. Nicht abgeholte verschlüsselte Dateien werden beim nächsten Export ersetzt.
+4. Lege zwei unabhängige Kopien ab und prüfe eine davon mit `check`. Das prüft Entschlüsselung, Integrität und Dateistruktur. Teste zusätzlich eine echte Wiederherstellung aus dem Repository.
+
+Alternativ komplett über SSH arbeiten. Die Ausgabedatei darf noch nicht existieren.
+
 ```bash
-sudo /opt/borg-toolkit/bin/configctl.sh export /root/borg-config.tar.gz
+cd /opt/borg-toolkit
+sudo bin/configctl.sh export /root/borg-config.btk
+sudo bin/configctl.sh check /root/borg-config.btk
+# Alternativ direkt auf ein eingehängtes Medium
+sudo bin/configctl.sh export-usb /media/usb
 ```
 
-Nur eigene, vertrauenswürdige Archive auf einer frischen VM importieren. Konfigurationen und Hooks enthalten als root ausführbaren Code. Vorhandene gleichnamige Dateien werden überschrieben. Symlinks werden nicht unterstützt.
+**Enthalten** sind das Toolkit-`env` mit Borg-Passphrase und Benachrichtigungseinstellungen, SMTP, Quellen, Ziele, Webfreigaben, Webprofile mit Zeitplänen, Hooks, verwaltete SSH- und SMB-Zugangsdaten, exportierte Repo-Schlüssel, die Vergleichswerte des letzten erfolgreichen Backups sowie die Liste aktivierter Toolkit-Timer. Ein eingerichtetes Webkonto mit Passwort-Hash und Passkey-Registrierungen sowie TLS-Zertifikat und Schlüssel sind im Paket enthalten. Temporäre Sitzungen und Einrichtungscodes werden ausgelassen.
+
+**S3** benötigt eine vollständige rclone-Konfiguration. Falls `/etc/borg-toolkit/rclone.conf` fehlt, beim Export explizit `--rclone /root/.config/rclone/rclone.conf` anhängen. Die gesamte gewählte Datei einschließlich weiterer Remotes kommt ins Paket. Verwende möglichst eine eigene Datei für das Toolkit. Nach dem Import benutzt der Mountdienst die Kopie in `/etc/borg-toolkit/rclone.conf`. Externe Schlüsseldateien, Dienste und umgebungsabhängige Anmeldungen von rclone separat bereitstellen. Für SSH- und SMB-Dateien die Toolkit-Ordner `ssh-keys` und `creds` verwenden. Der Export weist externe Dateiverweise der vom Toolkit erzeugten Profile zurück.
+
+### Auf einem frischen Host einspielen
+
+Installiere das Toolkit auf einer verschlüsselten VM. Richte den neuen Webzugang ein. Lege noch keine Profile, Quellen oder Ziele an und lass die Timer ausgeschaltet. Wähle **Einstellungen → Notfallarchiv → Importieren**, lade die eigene Datei hoch und bestätige mit dem Webpasswort. Vergleiche die Prüfsumme mit deinem Original. Führe erst dann den angezeigten Befehl `sudo /opt/borg-toolkit/bin/configctl.sh import-web <SHA256>` in PuTTY aus. Der Webdienst bekommt die Wiederherstellungsphrase nie zu sehen. Die Freigabe über SSH ist wichtig, weil die Konfiguration ausführbare Bash-Dateien und Hooks für root enthält. Verwende ausschließlich vertrauenswürdige eigene Exporte.
+
+Alternativ die Datei direkt auf die neue VM kopieren und dort ausführen.
+
 ```bash
-sudo /opt/borg-toolkit/bin/configctl.sh import /root/borg-config.tar.gz
+cd /opt/borg-toolkit
+sudo bin/configctl.sh protection
+sudo bin/configctl.sh import /root/borg-config.btk
+sudo bin/doctor.sh
 ```
 
-Nach dem Import sind `BORG_PASSPHRASE`, SSH-Keys (`/etc/borg-toolkit/ssh-keys`) und Repo-Keys (`/var/lib/borg-toolkit/keys`) wieder vorhanden, sofern sie im Export enthalten waren.
+Der Import übernimmt die gesicherte Konfiguration und ersetzt die bei der Neuinstallation erzeugte Borg-Passphrase. Der Webdienst startet neu. Standardmäßig bleiben der neue Login und das neue Zertifikat bestehen. Wer den alten Zugang übernehmen möchte, hängt beim Import **`--restore-access`** an. Das erfordert ein noch gültiges Zertifikat, den passenden Hostnamen und gegebenenfalls den bisherigen Hardware-Schlüssel. Private Passkey-Schlüssel bleiben auf dem Authenticator. Bei neuer IP das selbst signierte Zertifikat bei Bedarf mit `sudo bin/web-access.sh self-signed` neu erzeugen.
 
-Wichtig: Diese Exportdatei enthält hochsensible Geheimnisse. Speichere sie offline und zusätzlich verschlüsselt (z. B. in einem verschlüsselten Tresor oder auf verschlüsseltem Datenträger).
+Prüfe Zeitzone, Hostnamen, Netzwerkfreigaben, SSH-Hostschlüssel, lokale Pfade und Erreichbarkeit. Prüfe die aufgeführten Timer und aktiviere sie erst nach einem erfolgreichen Backup und einer Wiederherstellung. **Vorhandene Repositories niemals neu initialisieren.** Die Archive selbst, der Inhalt lokaler Laufwerke, fremde systemd-Anpassungen, SSH-Konfiguration von root und die ausführlichen Betriebsprotokolle sind separat zu sichern. Die automatische Bereinigung erfasst nur Archive mit dem passenden Hostnamen.
+
+### Schutz auf der VM
+
+`sudo /opt/borg-toolkit/bin/configctl.sh protection` kontrolliert die Geräte unter `/etc/borg-toolkit`, `/var/lib/borg-toolkit`, `/var/lib/borg-toolkit-web` und aktivem Swap einschließlich LVM über LUKS. Neuinstallation und Import brechen ohne nachweisbaren LUKS-Schutz ab. Bei separat eingebundenen Datenträgern müssen alle drei Verzeichnisse schon vor Dienststart sicher eingehängt sein. Empfohlen wird das komplett verschlüsselte Ubuntu-System einschließlich Caches, temporärer Dateien und Swap. Beim Start mit LUKS-Passphrase erfolgt die Entsperrung über die VM-Konsole. Danach laufen die Timer unbeaufsichtigt.
+
+LUKS verschlüsselt die Daten auf dem Datenträger. Auf der entsperrten VM können root und die jeweils berechtigten Dienste ihre Dateien im Klartext lesen. Schütze auch Hypervisor, Speicherabbilder und Snapshots. Ein Update verschlüsselt vorhandene Datenträger **nicht** nachträglich. Auf einer unverschlüsselten Altinstallation das neue Paket exportieren, auf einer verschlüsselten VM testen und alte Klartextkopien einschließlich Snapshots gesichert außer Betrieb nehmen. Alte `.tar.gz`-Exporte enthalten Klartext und sind keine `.btk`-Pakete. Erstelle auf der alten VM nach dem Update einen neuen Export. Steht nur ein Altarchiv zur Verfügung, verwende die passende alte Version in einer isolierten, verschlüsselten Test-VM und exportiere nach dem Update erneut.
+
+Das Paket ist auf 16 MiB und 4.096 Dateien begrenzt. Es verwendet scrypt (N = 131072, r = 8, p = 1) mit zufälligem Salt und AES-256-GCM mit zufälliger Nonce und authentifiziertem Versionskopf. Die Entschlüsselung und Prüfung erfolgen im Speicher vor dem Einspielen. Die Installation bereitet Dateien auf den verschlüsselten Zielvolumes vor. Bei einem Fehler während des Dateiaustauschs versucht sie, die ursprünglichen Dateien zurückzusetzen. Bei Stromausfall während des Imports die frische VM vor einem erneuten Versuch prüfen.
 
 ## Remote-Repo-Bootstrap (frischer Ubuntu-Host)
 

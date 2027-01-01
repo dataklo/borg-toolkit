@@ -65,8 +65,9 @@ grep -E '^BYTES=[1-9]' "$STATE_DIR/capacity/second.state"
 archive="$(borg list --short "$HOME/main")"
 printf '0\n0\n%s\n%s\n\n\n' "$archive" "$HOME/out" | ./restore.sh
 cmp "$HOME/data/sample" "$HOME/out/${HOME#/}/data/sample"
-bin/configctl.sh export "$HOME/config.tar.gz"
-CONFIG_DIR=$HOME/import STATE_DIR=$HOME/keys bin/configctl.sh import "$HOME/config.tar.gz"
+recovery_phrase=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+bin/configctl.sh export "$HOME/config.btk" --passphrase-fd 3 3<<<"$recovery_phrase"
+CONFIG_DIR=$HOME/import STATE_DIR=$HOME/keys WEB_SETTINGS_DIR=$HOME/new-web bin/configctl.sh import "$HOME/config.btk" --passphrase-fd 3 3<<<"$recovery_phrase"
 cmp "$STATE_DIR/keys/primary.key" "$HOME/keys/keys/primary.key"
 cmp "$CONFIG_DIR/env" "$HOME/import/env"
 # Rehearse a VM migration with clean Borg caches, imported credentials and no web overrides.
@@ -75,6 +76,8 @@ cmp "$CONFIG_DIR/env" "$HOME/import/env"
   export CONFIG_DIR="$sandbox/import" STATE_DIR="$sandbox/keys" HOME="$sandbox/new-vm" WEB_SETTINGS_DIR="$sandbox/new-web"
   mkdir -p "$HOME"
   bin/doctor.sh
+  python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["lastGood"]["primary"]["files"] == 1' "$STATE_DIR/dashboard.json"
+  ./backup.sh --no-prune </dev/null
   printf '0\n0\n%s\n%s\n\n\n' "$archive" "$HOME/restore" | ./restore.sh
   cmp "$sandbox/data/sample" "$HOME/restore/${sandbox#/}/data/sample"
 )

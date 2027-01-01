@@ -243,6 +243,11 @@ def apply_event(data, event, args):
     runs = data["runs"]
     if event == "sync":
         timer, next_run, compression, jobs, hours, *repos = args
+        import protection
+        try:
+            data["encryptedStorage"] = not any(protection.unprotected([CONFIG, STATE, PREFS.parent]))
+        except OSError:
+            data["encryptedStorage"] = False
         data["timer"] = dict(status=timer, next=int(next_run), recorded=now,
                              supervision=os.getenv("SUPERVISION_STATUS", "unknown"))
         if data.get("repos") != repos:

@@ -1,0 +1,47 @@
+html[data-theme=dark] {
+  color-scheme:dark;
+  --blue:#92baff;
+  --line:#2c3950;
+  --muted:#a9bad3;
+  --light:#1b3052;
+  --surface:#111925;
+  --inset:#1b2638;
+  color:#edf3ff;
+  background:#080d15;
+}
+[data-theme=dark] :is(header,.card,dialog,body>main:has(#panel),#editor .card-head,#editor .actions) {
+  background-color:var(--surface);
+  color:inherit;
+}
+[data-theme=dark] :is(input,textarea,select,.outline,.field input) {
+  background:#0b1321;
+  border-color:#394b66;
+  color:#edf3ff;
+}
+[data-theme=dark] :is(nav a,.host,.profile-tabs button,#panel p,#panel small) {color:var(--muted)}
+[data-theme=dark] :is(.num,.columns,.command,code,.site-status,.package-option,.profile-tabs,.graph.empty,
+  .info,.choice,#close,#preview li span,.quick .card-head a,#retentionPreview,
+  .edit-section input[readonly],.edit-section input:disabled) {
+  background:var(--inset);
+  color:#c1d1e9;
+  border-color:var(--line);
+}
+[data-theme=dark] :is(.target:hover,.row:not(.columns):hover,.modes [aria-pressed=true],
+  .command button:hover,.profile-tabs button:hover,.choice:has(input:checked)) {background:var(--light)}
+[data-theme=dark] :is(.primary,.profile-tabs button[aria-pressed=true],.modes [aria-pressed=true] .icon:last-child) {
+  color:white;
+  background:#2559d6;
+}
+[data-theme=dark] .primary:hover {background:#2d65eb}
+[data-theme=dark] :is(.timer-line,#jobStatus,#preview li span.ready,.secondary,.tile.cloud,.badge.running) {
+  background:var(--light);
+  color:#a5c9ff;
+}
+[data-theme=dark] :is(.tile.disk) {background:#322957;color:#c5b7ff}
+[data-theme=dark] :is(.badge.ok,.badge.scheduled,#jobStatus.ok) {background:#113831;color:#7ce6bc}
+[data-theme=dark] :is(.badge.partial,.badge.skipped,.attention,#certificateWarning:not([hidden])) {background:#422f17;color:#ffd595}
+[data-theme=dark] :is(.badge.error,.badge.interrupted,#siteError,#error,#warning,#jobStatus.failed) {background:#4b202e;color:#ffb6c1}
+[data-theme=dark] :is(.probe .bad,.packages .bad) {color:#ffabb6}
+[data-theme=dark] #panel :is(a,button):not(.primary) {color:var(--blue)}
+[data-theme=dark] #panel #hint.good {color:#7ce6bc}
+[data-theme=dark] :is(button,a):focus-visible {outline-color:#a6c8ff}

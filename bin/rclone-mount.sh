@@ -19,4 +19,5 @@ mkdir -p "$MOUNTPOINT"
 
 # Foreground mount (systemd manages process)
 read -ra options <<< "${RCLONE_OPTS:---vfs-cache-mode writes --dir-cache-time 60s}"
+if [[ -f "$CONFIG_DIR/rclone.conf" ]]; then export RCLONE_CONFIG="$CONFIG_DIR/rclone.conf"; fi
 exec rclone mount "$RCLONE_REMOTE" "$MOUNTPOINT" "${options[@]}"

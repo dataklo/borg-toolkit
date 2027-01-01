@@ -83,9 +83,9 @@ function sitesPage() {
   const markup=`<section class="site-toolbar">
       <div><b>${active.length} aktive Ziele</b> · ${external.length} als extern markiert
         <small>Zeitpläne in Serverzeit (${esc(data.timezone||"lokal")}). „Aktiv“ zeigt die Konfiguration, keine geprüfte Kopie.</small></div>
-      <div class="tools"><button id="import" class="outline">Importieren</button>
+      <div class="tools"><button id="fullExport" class="link">Notfallarchiv</button><button id="import" class="outline">Profile importieren</button>
         <input id="file" type="file" accept=".json,application/json" hidden>
-        <button id="export" class="outline">Exportieren</button>
+        <button id="export" class="outline">Profile exportieren</button>
         <button id="addSite" class="primary">＋ Standort anlegen</button></div>
     </section>
     <div class="timer-line"><span>${icon("clock")} ${timerActive?"Automatik aktiv":"Automatik prüfen"} · ${timerInfo()}</span>
@@ -124,6 +124,7 @@ function sitesPage() {
   $("content").querySelectorAll("[data-activate]").forEach(b=>b.onclick=()=>activateSite(b.dataset.activate));
   $("content").querySelectorAll("[data-remove-site]").forEach(b=>b.onclick=()=>removeSite(b.dataset.removeSite));
   $("sourceHelp").onclick=sourceHelp;
+  $("fullExport").onclick=()=>recoveryDialog(false);
   $("export").onclick=exportSites;
   $("import").onclick=()=>$("file").click();
   $("file").onchange=importSites;
@@ -223,7 +224,8 @@ function editSite(name="",clone=false,pane="target",draft=null) {
         <label>Mindestens Dateien<input type="number" id="minFiles" required min="0" max="1000000000" value="${s.minFiles}"></label>
         <label>Weniger Dateien (%)<input type="number" id="maxDrop" required min="0" max="100" value="${s.maxDrop}"></label>
         <label>Weniger Daten (%)<input type="number" id="maxSizeDrop" required min="0" max="100" value="${s.maxSizeDrop}"></label></div>
-      <small>Unter dem Minimum oder ab diesem Rückgang gegenüber dem letzten Erfolg zählt der Lauf als Fehler. Alle Archive bleiben erhalten. 0 schaltet die jeweilige Grenze aus.</small>
+      <small>„Mindestens Dateien“ ist eine feste Untergrenze. Die Prozentwerte vergleichen Dateizahl und Originalgröße vor Kompression und Deduplizierung mit dem letzten erfolgreichen Lauf dieses Ziels. 0 deaktiviert die jeweilige Prüfung.</small>
+      <small>Beispiel mit 50 % Rückgang und zuletzt 1.000 Dateien. Bei 500 oder weniger Dateien zählt der Lauf als Fehler. Das neue Archiv bleibt erhalten und die Bereinigung entfällt.</small>
       <h3>Überwachung und Wiederherstellung</h3>
       <label class="tick"><input type="checkbox" id="monitor" ${s.monitor?"checked":""}> Erreichbarkeit regelmäßig prüfen</label>
       <label>Automatischer Restore-Test<select id="restoreTest">${options({off:"Aus",sample:"Eine Datei wiederherstellen und prüfen",full:"Ganzes Archiv probelesen und eine Datei prüfen"},s.restoreTest)}</select></label>
@@ -510,5 +512,55 @@ function activateSite(name,publicKey="") {
     e.preventDefault();
     runJob({action:getKey?"sshKey":"targetAdd",...target,...approval()},
       job=>getKey?activateSite(name,job.publicKey):toast("Standort aktiv. Sichere den Repository-Schlüssel separat und teste einen Restore."));
+  };
+}
+
+// The browser never receives the recovery passphrase or decrypted files.
+function recoveryDialog(upload) {
+  const cmd = "sudo /opt/borg-toolkit/bin/configctl.sh ";
+  openEditor(upload?"Notfallarchiv importieren":"Notfallarchiv exportieren",`
+    <form class="edit-section" id="recoveryForm">
+      ${upload?`<p>Nur auf einem frisch eingerichteten Server. Dieses Paket kann ausführbare Hooks enthalten. Verwende ausschließlich dein eigenes, geprüftes Archiv.</p>
+        <label>Verschlüsseltes Notfallarchiv · maximal 16 MiB<input id="recoveryFile" type="file" accept=".btk" required></label>
+        <p>Der Upload legt nur die verschlüsselte Datei ab. Du bestätigst die Installation danach über SSH.</p>`:
+        `<p>Enthält Profile, Zeitpläne, Zugangsdaten und private Schlüssel. Die Sicherungsdaten bleiben in deinen Repositories.</p>
+        <p>Führe diesen Befehl über SSH aus und wähle eine eigene, lange Wiederherstellungsphrase. Verwahre sie getrennt vom Paket.</p>
+        <div class="command"><code>${cmd}export-web</code></div>
+        <p>Danach hast du zehn Minuten für einen einmaligen Download.</p>`}
+      ${confirmPassword}
+      <button class="primary">${upload?"Paket hochladen":"Verschlüsselt herunterladen"}</button>
+    </form>`);
+  $("recoveryForm").onsubmit=async event=>{
+    event.preventDefault();
+    const form=event.target;
+    const button=form.querySelector("button");
+    const file=$("recoveryFile")?.files[0];
+    if (upload && (!file || file.size>16777216)) return siteError("Bitte ein Paket bis 16 MiB wählen.");
+    const credentials=JSON.stringify({current:$("approvePassword").value});
+    $("approvePassword").value="";
+    button.disabled=true;
+    try {
+      const response=await fetch(upload?"/api/recovery-upload":"/api/recovery-download",{
+        method:"POST",headers:{"X-Borg-Toolkit":"1","Content-Type":upload?"application/octet-stream":"application/json"},
+        body:upload?new Blob([credentials,"\n",file]):credentials
+      });
+      if (!response.ok) throw Error((await response.json()).error||"Zugang und Paket prüfen.");
+      if (upload) {
+        const {sha256}=await response.json();
+        if (!form.isConnected) return;
+        openEditor("Paket auf dem Server freigeben",`<div class="edit-section">
+          <p>Vergleiche SHA-256 mit dem Wert beim Export. Bei Übereinstimmung diesen Befehl über SSH ausführen und die Wiederherstellungsphrase eingeben.</p>
+          <div class="command"><code>${cmd}import-web ${esc(sha256)}</code></div>
+          <p>Der neue Webzugang bleibt erhalten. Der Webdienst startet neu. Melde dich anschließend erneut an und teste eine Wiederherstellung vor dem Aktivieren der Timer.</p></div>`);
+      } else {
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(await response.blob());
+        link.download="borg-notfall-"+new Date().toISOString().slice(0,10)+".btk";
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        if (form.isConnected) $("editor").close();
+      }
+    } catch (error) { if (form.isConnected) siteError(error.message); }
+    finally {button.disabled=false;}
   };
 }

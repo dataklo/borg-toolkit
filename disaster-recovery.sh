@@ -14,7 +14,7 @@ auto_cfg="${1:-}"
 if [[ -n "$auto_cfg" ]]; then
   "${SCRIPT_DIR}/bin/configctl.sh" import "$auto_cfg"
 else
-  read -r -p "Config-Archiv importieren? (Pfad .tar.gz, leer=überspringen): " cfg_path
+  read -r -p "Config-Archiv importieren? (Pfad .btk, leer=überspringen): " cfg_path
   if [[ -n "${cfg_path:-}" ]]; then
     "${SCRIPT_DIR}/bin/configctl.sh" import "$cfg_path"
   fi

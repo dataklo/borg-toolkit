@@ -10,10 +10,10 @@ require_root
 CONFIG_ARCHIVE=""
 if [[ "${1:-}" == "--config-archive" ]]; then
   CONFIG_ARCHIVE="${2:-}"
-  [[ -n "$CONFIG_ARCHIVE" ]] || die "Usage: restore.sh [--config-archive <config_export.tar.gz>]"
+  [[ -n "$CONFIG_ARCHIVE" ]] || die "Usage: restore.sh [--config-archive <config_export.btk>]"
   shift 2
 elif [[ -n "${1:-}" ]]; then
-  die "Usage: restore.sh [--config-archive <config_export.tar.gz>]"
+  die "Usage: restore.sh [--config-archive <config_export.btk>]"
 fi
 
 if [[ -n "$CONFIG_ARCHIVE" ]]; then
@@ -114,7 +114,7 @@ fi
 echo "Restore done: $TARGET"
 
 if [[ -z "$CONFIG_ARCHIVE" ]]; then
-  read -r -p "Optional: Pfad zu config export (.tar.gz) für Wiederherstellung (leer = überspringen): " maybe_cfg
+  read -r -p "Optional: Pfad zu config export (.btk) für Wiederherstellung (leer = überspringen): " maybe_cfg
   if [[ -n "$maybe_cfg" ]]; then
     "${SCRIPT_DIR}/bin/configctl.sh" import "$maybe_cfg"
   fi

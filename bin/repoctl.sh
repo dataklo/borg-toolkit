@@ -99,7 +99,7 @@ PY_BYTES
 )" || die "Ungültiger Wert für maximale Repo-Größe: ${raw_capacity_gb}"
 
   local tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp "$cfg.tmp.XXXXXXXX")"
   cp "$cfg" "$tmp"
   if grep -qE '^REPO_CAPACITY_BYTES=' "$tmp"; then
     sed -i "s|^REPO_CAPACITY_BYTES=.*|REPO_CAPACITY_BYTES=\"${capacity_bytes}\"|g" "$tmp"
@@ -118,7 +118,7 @@ PY_BYTES
 setup_repo_write_only(){
   local cfg="$1"
   local tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp "$cfg.tmp.XXXXXXXX")"
   cp "$cfg" "$tmp"
   if grep -qE "^WRITE_ONLY=" "$tmp"; then
     sed -i "s|^WRITE_ONLY=.*|WRITE_ONLY=\"1\"|g" "$tmp"

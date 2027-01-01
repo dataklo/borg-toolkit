@@ -19,9 +19,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/fido"
           "$RUNNER_TEMP/fido/bin/pip" install 'fido2==2.0.0' 'playwright==1.56.0'
           CHROMIUM="$(command -v google-chrome)" "$RUNNER_TEMP/fido/bin/python" tests/passkey_browser.py
-      - run: sudo bash tests/integration.sh
+      - run: sudo apt-get install -y cryptsetup && sudo bash tests/luks.sh --disposable-vm
+      - run: sudo TMPDIR=/mnt/toolkit-test/tmp bash tests/integration.sh
       - run: sudo bash tests/parallel.sh
-      - run: sudo bash tests/sites.sh
+      - run: sudo TMPDIR=/mnt/toolkit-test/tmp bash tests/sites.sh
       - run: sudo bash tests/reliability.sh
       - run: sudo bash tests/safeguards.sh
   installer:
@@ -40,6 +41,8 @@ jobs:
           if bash "$RUNNER_TEMP/broken.run" --verify; then exit 1; fi
       - name: Install on a fresh VM and exercise the real services over HTTPS
         run: |
+          sudo apt-get update && sudo apt-get install -y cryptsetup
+          sudo bash tests/luks.sh --disposable-vm --installer
           sudo ip addr add 192.168.241.17/32 dev lo
           sudo ip addr add 192.168.242.18/32 dev lo
           sudo ip addr add 192.0.2.19/32 dev lo

@@ -4,6 +4,8 @@ Am einfachsten auf Debian 12/13 oder Ubuntu Server 26.04 LTS Minimal mit systemd
 
 ## 1. Toolkit installieren
 
+Ab RC15 im Ubuntu-Installer LVM mit LUKS-Verschlüsselung wählen. Die Toolkit-Verzeichnisse und aktiver Swap müssen verschlüsselt sein. Entsperrphrase sicher außerhalb der VM verwahren.
+
 ### Schnellstart mit Ubuntu 26.04 LTS
 
 Für eine kleine VM mit einem Backup-Job mindestens 1 vCPU, 2 GiB RAM und 20 GiB Systemplatte vorsehen. Speicher für Sicherungen und Restores kommt hinzu. Starte den [Installationsbefehl aus der README](../README.md#ubuntu-server-2604-lts-minimal-mit-einem-befehl-installieren). Er aktualisiert das System und lädt alle benötigten Dateien. Weiter mit [Webzugang einrichten](#webzugang-einrichten).
@@ -77,7 +79,7 @@ Borg dedupliziert automatisch innerhalb jedes Repositorys. Beginne mit **Standar
 4. **Restore**. Wähle Standort und Archiv, suche nach einer bekannten Datei oder öffne den Ordner und wähle die Datei aus. Starte erst den Probelauf und dann die echte Wiederherstellung. Vergleiche das Ergebnis unter dem angezeigten Serverpfad mit dem Original, z. B. mit `sudo cmp /srv/dokumente/test.txt /var/lib/borg-toolkit/restores/AUFTRAGS-ID/srv/dokumente/test.txt`. Wiederhole das für weitere Ziele.
 5. **Speicher → Speicher messen**. Hinterlege nicht erkannte Quoten unter **Kapazität einstellen**. Prüfe unter **Standorte → Bearbeiten → Aufbewahrung** die Löschvorschau vor dem Speichern. Lass zunächst alle fünf Werte auf 0, damit alle Archive erhalten bleiben.
 6. **Standorte → Timer aktivieren**. Damit laufen Zeitplan, Healthcheck, Kapazitätsmessung, Überwachung und die von dir aktivierten Restore-Tests. Der Timer prüft jede Minute die Fälligkeit. Ein verpasster Termin kann sofort nachgeholt werden. Die separaten Timer für Integrität und Restore-Test sind optional. Sie kontaktieren alle Repositories. Plane die Prüfungen außerhalb der Sicherungsfenster.
-7. Für E-Mail unter **Einstellungen → E-Mail-Benachrichtigungen → SMTP einrichten** den Versandserver, das Konto, den Absender und die Empfänger eintragen. Fehlermeldungen einschalten, mit dem Webpasswort speichern und eine Testmail senden. Die SMTP-Zugangsdaten separat sichern. Prüfe nach dem ersten automatischen Lauf erneut den Verlauf. Bewahre das Notfallarchiv und die Passphrase außerhalb des Servers auf.
+7. Für E-Mail unter **Einstellungen → E-Mail-Benachrichtigungen → SMTP einrichten** den Versandserver, das Konto, den Absender und die Empfänger eintragen. Fehlermeldungen einschalten, mit dem Webpasswort speichern und eine Testmail senden. Die SMTP-Zugangsdaten sind im verschlüsselten Notfallarchiv enthalten. Prüfe nach dem ersten automatischen Lauf erneut den Verlauf. Bewahre das Notfallarchiv und die Passphrase außerhalb des Servers auf.
 
 ## 5. Laufender Betrieb
 
@@ -92,12 +94,13 @@ Borg dedupliziert automatisch innerhalb jedes Repositorys. Beginne mit **Standar
 
 ## 6. Konfiguration sichern
 
-**Standorte → Exportieren** lädt das JSON mit Webeinstellungen und Standortprofilen. Es enthält Zieladressen, Kennungen und Quellennamen. **Importieren** bietet eine Vorschau und ersetzt nach Bestätigung nur die genannten Profile und Werte. Prüfe besonders die Aufbewahrung. Neue Standorte brauchen die Freigabe, Quellen müssen vorhanden sein.
-
-Für eine vollständige Wiederherstellung der Toolkit-Konfiguration auf einem leeren Server zusätzlich als Administrator exportieren
+Unter **Einstellungen → Notfallarchiv** die vollständige Toolkit-Konfiguration exportieren und die Wiederherstellungsphrase getrennt vom verschlüsselten Paket verwahren. Der Export über PuTTY funktioniert mit den folgenden Befehlen.
 
 ```bash
-sudo /opt/borg-toolkit/bin/configctl.sh export /root/borg-notfall.tar.gz
+sudo /opt/borg-toolkit/bin/configctl.sh export /root/borg-notfall.btk
+sudo /opt/borg-toolkit/bin/configctl.sh check /root/borg-notfall.btk
 ```
 
-Dieses **unverschlüsselte Notfallarchiv** enthält die Passphrase, private SSH-Schlüssel des Toolkits, Repo-Schlüssel, Zugangsdaten, Webprofile, Quellen, Hooks und Zielkonfigurationen. Lege es auf einem separat verschlüsselten Offline-Medium ab. Eigene rclone-Konfigurationen, externe SSH-Dateien und systemd-Anpassungen getrennt sichern. Die eigentlichen Backup-Daten liegen weiterhin in den Borg-Repositories. Webpasswort, Messwerte und Verlauf sind vom Export ausgenommen.
+Auf einer frischen, verschlüsselten VM vor dem Anlegen von Quellen und Zielen importieren. Die eigentlichen Backup-Daten liegen weiterhin in den Borg-Repositories. Siehe [Notfallarchiv, S3 und Zugangsdaten](../README.md#notfallarchiv).
+
+**Standorte → Profile exportieren** erzeugt weiterhin ein separates JSON mit Webeinstellungen und Standortprofilen ohne Zugangsdaten. **Profile importieren** bietet eine Vorschau und ersetzt nach Bestätigung nur die genannten Profile und Werte. Prüfe besonders die Aufbewahrung.

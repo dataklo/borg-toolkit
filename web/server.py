@@ -1,5 +1,10 @@
 """LAN and loopback dashboard. No Borg access, shell commands or arbitrary file serving."""
 import argparse
+import hashlib
+import tempfile
+import time
+import os
+import bundle
 import ipaddress
 import re
 import ssl
@@ -21,7 +26,8 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/manage.js": ("manage.js", "text/javascript"),
           "/sites.js": ("sites.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"), "/storage.svg": ("storage.svg", "image/svg+xml")}
-PUBLIC = {"/access.js": ("access.js", "text/javascript"), "/access.css": ("access.css", "text/css"),
+PUBLIC = {"/theme.js": ("theme.js", "text/javascript"), "/theme.css": ("theme.css", "text/css"),
+          "/access.js": ("access.js", "text/javascript"), "/access.css": ("access.css", "text/css"),
           "/storage.svg": ASSETS["/storage.svg"]}
 WRITE_LOCK = threading.Lock()
 
@@ -142,12 +148,15 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return self.reply(400, {})
-        if not 0 < n <= (16384 if self.path == "/api/assertKey" else 4096 if entry else 3 * state.MAX_SIZE):
+        upload = self.path == "/api/recovery-upload"
+        if upload and not self.server.access.active(self.session()):
+            return self.reply(401, {})
+        if not 0 < n <= (bundle.LIMIT + 4096 if upload else 16384 if self.path == "/api/assertKey" else 4096 if entry else 3 * state.MAX_SIZE):
             return self.reply(413, {})
         raw = self.rfile.read(n)
         if (not self.valid_host() or len(self.headers.get_all("Origin", [])) != 1
                 or self.headers.get("Origin") != "https://" + self.headers["Host"]
-                or self.headers.get_content_type() != "application/json"
+                or self.headers.get_content_type() != ("application/octet-stream" if upload else "application/json")
                 or self.headers.get("X-Borg-Toolkit") != "1"):
             return self.reply(403, {})
         access = self.server.access
@@ -155,10 +164,15 @@ class Handler(BaseHTTPRequestHandler):
         if not entry and not access.active(session):
             return self.reply(401, {})
         if not entry and self.path not in ("/api/settings", "/api/sites", "/api/import", "/api/action",
+                                           "/api/recovery-download", "/api/recovery-upload",
                                            "/api/logout", "/api/password", "/api/certificate",
                                            "/api/register", "/api/saveKey", "/api/removeKey"):
             return self.reply(404, {})
         try:
+            if upload:
+                raw, _, blob = raw.partition(b"\n")
+                if len(raw) > 4096 or not blob.startswith(bundle.MAGIC) or len(blob) > bundle.LIMIT:
+                    raise ValueError("Bitte ein verschlüsseltes .btk-Paket bis 16 MiB wählen.")
             request = json.loads(raw)
             if type(request) is not dict:
                 return self.reply(400, {})
@@ -174,6 +188,32 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/logout":
                 access.logout(session)
                 return self.reply(200, {}, cookie="")
+            if upload or self.path == "/api/recovery-download":
+                with access.lock:
+                    if session not in access.sessions:
+                        raise security.Rejected
+                    access.verify(request.get("current"))
+                root = state.PREFS.parent
+                with WRITE_LOCK:
+                    if upload:
+                        # Only stage ciphertext. No web request can install shell code.
+                        with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:
+                            try:
+                                stream.write(blob)
+                                stream.flush()
+                                os.fsync(stream.fileno())
+                                os.replace(stream.name, root/"upload.btk")
+                            finally:
+                                Path(stream.name).unlink(missing_ok=True)
+                        result = {"sha256": hashlib.sha256(blob).hexdigest()}
+                    else:
+                        path = root/"download.btk"
+                        if not path.exists() or not 0 <= time.time()-path.stat().st_mtime <= 600:
+                            path.unlink(missing_ok=True)
+                            raise ValueError("Kein aktuelles Paket. Bitte export-web erneut ausführen.")
+                        result, _ = bundle.read_file(root, path.name)
+                        path.unlink()
+                return self.reply(200, result, "application/json" if upload else "application/octet-stream")
             if self.path == "/api/certificate":
                 with access.lock:
                     if session not in access.sessions:

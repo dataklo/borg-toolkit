@@ -97,7 +97,8 @@ def run(request):
         invoke([BIN/"repoctl.sh", "remove", name])
         settings = state.preferences()
         settings.setdefault("sites", {}).pop(name, None)
-        state.atomic(state.PREFS, state.validate(settings))
+        directory = state.PREFS.parent.stat()
+        state.atomic(state.PREFS, state.validate(settings), owner=(directory.st_uid, directory.st_gid))
         invoke([BIN/"web-job.sh", "sync", "", "", ""])
         return {}
     kind = request["kind"]

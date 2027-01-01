@@ -10,6 +10,7 @@ unset BORG_REPO BORG_BASE_DIR BORG_CACHE_DIR BORG_SECURITY_DIR BORG_PASSCOMMAND 
 mkdir -p "$CONFIG_DIR" "$STATE_DIR" "$WEB_SETTINGS_DIR" "$HOME/photos" "$HOME/text"
 export BORG_PASSPHRASE
 BORG_PASSPHRASE=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+printf 'BORG_PASSPHRASE=%q\n' "$BORG_PASSPHRASE" > "$CONFIG_DIR/env"
 echo photos > "$HOME/photos/photo"
 echo report > "$HOME/text/report"
 (
@@ -75,8 +76,9 @@ runs=json.load(open(sys.argv[1]))["runs"]
 assert len(runs)==2 and runs[0]["status"]=="scheduled" and [r["name"] for r in runs[0]["repos"]]==["daily"],runs
 PY
 ./healthcheck.sh
-bin/configctl.sh export "$HOME/recovery.tar.gz"
-CONFIG_DIR=$HOME/clean STATE_DIR=$HOME/clean-state WEB_SETTINGS_DIR=$HOME/clean-web bin/configctl.sh import "$HOME/recovery.tar.gz"
+recovery_phrase=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+bin/configctl.sh export "$HOME/recovery.btk" --passphrase-fd 3 3<<<"$recovery_phrase"
+CONFIG_DIR=$HOME/clean STATE_DIR=$HOME/clean-state WEB_SETTINGS_DIR=$HOME/clean-web bin/configctl.sh import "$HOME/recovery.btk" --passphrase-fd 3 3<<<"$recovery_phrase"
 cmp "$HOME/clean-web/settings.json" "$WEB_SETTINGS_DIR/settings.json"
 CONFIG_DIR=$HOME/clean STATE_DIR=$HOME/clean-state WEB_SETTINGS_DIR=$HOME/clean-web bin/doctor.sh
 python3 tests/actions.py

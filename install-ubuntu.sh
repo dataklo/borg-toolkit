@@ -22,7 +22,13 @@ if ((!verify)); then
     fail "Ubuntu Server ab 22.04 mit Borg 1.x erforderlich. Empfohlen wird 26.04 LTS."
   [[ -d /run/systemd/system ]] && systemctl show --property=Version >/dev/null ||
     fail "Eine gestartete Ubuntu-VM mit systemd ist erforderlich."
-  for path in "$dest" /etc/borg-toolkit /var/lib/borg-toolkit /var/lib/borg-toolkit-web /usr/local/lib/borg-toolkit-web; do
+  for path in /etc/borg-toolkit /var/lib/borg-toolkit /var/lib/borg-toolkit-web; do
+    if [[ -e "$path" || -L "$path" ]]; then
+      [[ -d "$path" && ! -L "$path" ]] && mountpoint -q "$path" && [[ -z "$(ls -A "$path")" ]] ||
+        fail "$path muss fehlen oder ein leerer, verschlüsselter Mountpunkt sein."
+    fi
+  done
+  for path in "$dest" /usr/local/lib/borg-toolkit-web; do
     [[ ! -e "$path" && ! -L "$path" ]] || fail "$path existiert bereits. Dieses Skript ist nur für eine neue VM."
   done
   if id borg-web >/dev/null 2>&1; then fail "Konto borg-web ist bereits vorhanden."; fi
@@ -54,6 +60,7 @@ tree=$work/borg-toolkit
 printf 'Borg Toolkit %s · Paket geprüft\n' "$(cat "$tree/web/VERSION")"
 if ((verify)); then exit 0; fi
 
+python3 -B "$tree/web/protection.py"
 for unit in "$tree"/systemd/*; do
   name=${unit##*/}
   if systemctl cat "$name" >/dev/null 2>&1 || [[ -L "/etc/systemd/system/$name" ]]; then

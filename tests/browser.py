@@ -193,6 +193,30 @@ def main(work, playwright):
     page.wait_for_selector('#jobStatus:has-text("Paketinstallation")')
     assert received == [("applyPackages", "", "tools", "a"*32)]
     page.click('nav a[href="#settings"]')
+    page.select_option("#theme", "dark")
+    page.reload()
+    page.wait_for_selector("#theme")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    assert page.input_value("#theme") == "dark"
+    page.click("#fullExport")
+    page.fill("#approvePassword", password)
+    page.click("#recoveryForm button")
+    page.wait_for_selector("#siteError:visible")
+    import bundle
+    ciphertext = bundle.seal({"config/env": (b"BORG_PASSPHRASE=example", False)}, [], secrets.token_bytes(32))
+    (work/"download.btk").write_bytes(ciphertext)
+    page.fill("#approvePassword", password)
+    with page.expect_download() as waiting:
+        page.click("#recoveryForm button")
+    assert waiting.value.path().read_bytes() == ciphertext
+    assert not (work/"download.btk").exists()
+    page.click("#fullImport")
+    page.set_input_files("#recoveryFile", dict(name="test.btk", mimeType="application/octet-stream", buffer=ciphertext))
+    page.fill("#approvePassword", password)
+    page.click("#recoveryForm button")
+    page.wait_for_selector('#editor code:has-text("import-web")')
+    assert (work/"upload.btk").read_bytes() == ciphertext
+    page.keyboard.press("Escape")
     page.click("#configureMail")
     assert not page.is_checked("#mailEnabled")
     page.select_option("#mailMode", "tls")
@@ -204,6 +228,7 @@ def main(work, playwright):
     page.keyboard.press("Escape")
     page.click('a[href="/access"]')
     page.check('input[value="custom"]')
+    assert page.get_attribute("html", "data-theme") == "dark"
     certificate = tls.self_signed()
     for field in ("cert", "key"):
         page.set_input_files("#"+field, dict(name=field+".pem", mimeType="text/plain",

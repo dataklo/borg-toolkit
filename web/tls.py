@@ -4,7 +4,7 @@ import ipaddress
 import json
 import re
 import ssl
-import tempfile
+import os
 import subprocess
 
 from cryptography import x509
@@ -86,10 +86,10 @@ def build(directory, record):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.options |= ssl.OP_NO_COMPRESSION
-        with tempfile.NamedTemporaryFile(dir=directory, mode="w") as bundle:
+        with os.fdopen(os.memfd_create("borg-tls"), "w") as bundle:
             bundle.write(pem+"\n"+key+"\n")
             bundle.flush()
-            context.load_cert_chain(bundle.name, password=b"")
+            context.load_cert_chain(f"/proc/self/fd/{bundle.fileno()}", password=b"")
     except (ValueError, KeyError, TypeError, AttributeError, ssl.SSLError):
         raise ValueError("PEM-Dateien prüfen. Zertifikatskette und unverschlüsselter privater Schlüssel müssen zusammenpassen.") from None
     if hasattr(leaf, "not_valid_after_utc"):

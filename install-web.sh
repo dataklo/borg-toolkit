@@ -21,11 +21,19 @@ settings_file=/var/lib/borg-toolkit-web/settings.json
 [[ ! -L "$settings_file" ]] || die "Refusing settings symlink: $settings_file"
 [[ ! -e "$settings_file" || -f "$settings_file" ]] || die "Settings path is not a regular file: $settings_file"
 if [[ -f "$settings_file" ]]; then
-  chown borg-web:borg-web "$settings_file"
-  chmod 0600 "$settings_file"
+  python3 - "$settings_file" <<'PY_FIX'
+import os, pwd, stat, sys
+account = pwd.getpwnam("borg-web")
+fd = os.open(sys.argv[1], os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY)
+info = os.fstat(fd)
+if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+    sys.exit("Unsichere Einstellungsdatei.")
+os.fchmod(fd, 0o600)
+os.fchown(fd, account.pw_uid, account.pw_gid)
+PY_FIX
 fi
 install -d -m 755 /usr/local/lib/borg-toolkit-web
-install -m 644 web/{VERSION,server.py,security.py,passkeys.py,tls.py,webctl.py,access.html,access.js,access.css,state.py,mail_alerts.py,jobs.py,targets.py,index.html,app.js,sites.js,manage.js,style.css,storage.svg} /usr/local/lib/borg-toolkit-web/
+install -m 644 web/{VERSION,server.py,security.py,bundle.py,protection.py,passkeys.py,tls.py,webctl.py,access.html,access.js,access.css,state.py,mail_alerts.py,jobs.py,targets.py,index.html,app.js,sites.js,manage.js,style.css,theme.css,theme.js,storage.svg} /usr/local/lib/borg-toolkit-web/
 install -m 644 systemd/{borg-web.service,borg-toolkit-runner.socket,borg-toolkit-runner@.service} /etc/systemd/system/
 bin/web-access.sh init
 sync_dashboard

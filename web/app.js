@@ -268,6 +268,8 @@ function preferencesForm() {
   const numeric = (key,title,hint,max,suffix)=>`<div class="field"><label for="${key}">${title}<small>${hint}</small></label>
     <div><input id="${key}" type="number" min="${key==="hours"?1:0}" max="${max}" step="1" value="${previous[key]??""}" placeholder="${data.defaults[key]??0}"> ${suffix}</div></div>`;
   return `<form id="form" class="card">
+    <div class="field"><label for="theme">Darstellung<small>Gilt sofort für diesen Browser, auch bei der Anmeldung.</small></label>
+      <select id="theme"><option value="auto">Wie im System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></div>
     ${jobSelector()}
     ${numeric("stagger","Startabstand","Zusätzliche Jobs zeitversetzt starten, solange andere laufen. 0 startet ohne Abstand.",120,"Minuten")}
     ${numeric("load","Lastgrenze pro CPU","Bei 100 % wartet der nächste parallele Job ab einer Ein-Minuten-Last von 1 pro CPU. 0 deaktiviert die Grenze.",300,"%")}
@@ -286,6 +288,11 @@ function preferencesForm() {
   </form>
   <aside class="card"><h2>${icon("parallel")} Vorschau für alle Ziele</h2>
     <div id="preview" aria-live="polite"></div>
+    <h3>Notfallarchiv</h3>
+    <p>Alle Toolkit-Einstellungen und Schlüssel verschlüsselt auf einen frischen Server übertragen.</p>
+    <div class="tools"><button id="fullExport" class="outline">Exportieren</button>
+    <button id="fullImport" class="outline">Importieren</button></div>
+    ${data.encryptedStorage?'<p>LUKS beim letzten Abgleich erkannt.</p>':'<p class="attention">LUKS-Schutz nicht bestätigt. Vor dem Import mit configctl.sh protection prüfen.</p>'}
     <h3>Aktuelle Serverlast</h3>
     <p>${data.cpu.load.toLocaleString("de-DE")} · ${data.cpu.cores} verfügbare CPUs</p>
     <button class="link" type="button" id="gentle">5 Min. Abstand und 90 % einsetzen</button>
@@ -362,6 +369,10 @@ function render() {
   $("content").className=["history","sites","storage"].includes(page)?"":"layout";
   if (page==="settings") {
     $("content").innerHTML=preferencesForm();
+    $("theme").value=appearance.mode;
+    $("theme").onchange=event=>appearance.set(event.target.value);
+    $("fullExport").onclick=()=>recoveryDialog(false);
+    $("fullImport").onclick=()=>recoveryDialog(true);
     $("form").onsubmit=save;
     $("mailPanel").onclick=e=>{
       if (e.target.closest("#configureMail")) editMail();
