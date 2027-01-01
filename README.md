@@ -144,16 +144,15 @@ sudo /opt/borg-toolkit/update.sh --install-packages system
 
 ### SSH-Endpunkte ab RC16
 
-Unter **Standorte → Standort anlegen → Zieltyp → SSH / Borg-Host** erscheint **SSH-Endpunkt**. Mit **Custom** bleibt das einzelne Feld für die vollständige SSH-Adresse erhalten. Mit einer Anbietervorlage bearbeitest du Benutzer, Host, Port und Repository-Pfad separat. Prüfe vor dem Speichern die daraus gebildete Zieladresse.
+Unter **Standorte → Standort anlegen → Zieltyp → SSH / Borg-Host** erscheint **SSH-Endpunkt**. Mit **Custom** bleibt das einzelne Feld für die vollständige SSH-Adresse erhalten. Bei **BorgBase** fügst du ab RC17 die vollständige SSH-URL aus der Zwischenablage direkt in **Zieladresse** ein, zum Beispiel `ssh://abc123@abc123.repo.borgbase.com/./repo`. Bei Hetzner und rsync.net bearbeitest du Benutzer, Host, Port und Repository-Pfad separat. Prüfe vor dem Speichern die daraus gebildete Zieladresse.
 
 | Vorlage | Benutzer | Vorgeschlagener Host | Port | Repository-Pfad |
 |---|---|---|---:|---|
 | Hetzner Storage Box | `u769126` als Vorgabe | `u769126.your-storagebox.de` | 23 | `./borg/borg-toolkit/repo` |
-| BorgBase | Repository-ID | `<ID>.repo.borgbase.com` | 22 | `./repo` |
 | rsync.net | Kontokennung | `<Benutzer>.rsync.net` | 22 | `./borg/borg-toolkit/repo` |
 
 1. Trage eine eindeutige Standortkennung ein. Mit **Öffentlichen SSH-Schlüssel abrufen** kannst du den Schlüssel schon vor dem Speichern beim Anbieter hinterlegen. Über **Zurück zum Standort** gelangst du zu deinen Eingaben.
-2. Gleiche die Angaben mit den Zugangsdaten des Anbieters ab. Bei Hetzner SSH auf Port 23 aktivieren. Bei BorgBase die Repository-ID aus der SSH-Adresse übernehmen. Bei rsync.net den zugewiesenen Servernamen prüfen. Der vorgeschlagene Host folgt dem Benutzer, bis du den Host selbst änderst.
+2. Gleiche die Angaben mit den Zugangsdaten des Anbieters ab. Bei Hetzner SSH auf Port 23 aktivieren. Bei rsync.net den zugewiesenen Servernamen prüfen. Der vorgeschlagene Host folgt dem Benutzer, bis du den Host selbst änderst.
 3. Pfade mit `./` beziehen sich auf das SSH-Home. Für Hetzner ergibt sich zum Beispiel `ssh://u769126@u769126.your-storagebox.de:23/./borg/borg-toolkit/repo`. Ein Pfad mit führendem `/` ist absolut.
 4. Bei BorgBase kannst du **Append-Only Access** wählen. Das Toolkit deaktiviert damit die Bereinigung für dieses Ziel. Weise dem Schlüssel zusätzlich bei BorgBase das entsprechende Zugriffsrecht zu. Diese Schlüssel können alte Daten nicht bereinigen. Für die spätere Bereinigung brauchst du einen gesonderten Zugang mit Löschrechten.
 5. Speichere den Standort und prüfe vor der Freigabe den SSH-Hostschlüssel. Die Webfreigabe erstellt ein neues Repository. Für ein bereits initialisiertes Repository verwende `sudo /opt/borg-toolkit/bin/activate.sh NAME --existing`. Bei freigegebenen Zielen bleiben Adresse und Append-only-Einstellung gesperrt.

@@ -160,8 +160,8 @@ const sshProviders={
   hetzner:{label:"Hetzner Storage Box",suffix:".your-storagebox.de",user:"u769126",port:"23",path:"./borg/borg-toolkit/repo",
     hint:"Benutzer und Host mit der Storage Box abgleichen. Für Borg den SSH-Zugang auf Port 23 aktivieren.",
     key:"Hinterlege den öffentlichen Schlüssel bei deiner Hetzner Storage Box."},
-  borgbase:{label:"BorgBase",suffix:".repo.borgbase.com",user:"",port:"22",path:"./repo",
-    hint:"Trage die Repository-ID als Benutzer ein und vergleiche die Adresse mit der SSH-URL von BorgBase.",
+  borgbase:{label:"BorgBase",suffix:".repo.borgbase.com",urlOnly:true,
+    hint:"Kopiere die vollständige SSH-URL deines Repositorys bei BorgBase und füge sie hier ein.",
     key:"Füge den Schlüssel bei BorgBase hinzu und weise ihn dem Repository mit den gewünschten Rechten zu."},
   rsync:{label:"rsync.net",suffix:".rsync.net",user:"",port:"22",path:"./borg/borg-toolkit/repo",
     hint:"Benutzer und SSH-Host aus den rsync.net-Zugangsdaten übernehmen. Den vorgeschlagenen Host prüfen.",
@@ -176,9 +176,10 @@ function sshEditor(locked,site,draft) {
   let active="";
   if (draft) address.value=saved.custom??address.value;
   if (!draft && !locked && site.kind==="ssh") {
+    if (/^ssh:\/\/[^@]+@[^/:]+\.repo\.borgbase\.com(?::\d+)?\//i.test(site.address)) provider.value="borgbase";
     const match=site.address.match(/^ssh:\/\/([^@]+)@([^:]+):(\d+)\/(\.\/.+)$/);
     if (match) {
-      const preset=Object.keys(sshProviders).find(id=>match[2].endsWith(sshProviders[id].suffix));
+      const preset=Object.keys(sshProviders).find(id=>!sshProviders[id].urlOnly && match[2].endsWith(sshProviders[id].suffix));
       if (preset) {
         provider.value=preset;
         saved[preset]={user:match[1],host:match[2],port:match[3],path:match[4]};
@@ -204,7 +205,8 @@ function sshEditor(locked,site,draft) {
   function show() {
     const kind=$("kind").value, ssh=kind==="ssh";
     $("sshProviderLabel").hidden=!ssh || locked;
-    const next=ssh && !locked && provider.value!=="custom"?provider.value:"";
+    const selected=ssh && !locked?sshProviders[provider.value]:null;
+    const next=selected && !selected.urlOnly?provider.value:"";
     const preset=sshProviders[next];
     if (active!==next) {
       remember();
@@ -219,10 +221,10 @@ function sshEditor(locked,site,draft) {
     }
     fields.hidden=fields.disabled=!preset;
     address.readOnly=locked || Boolean(preset);
-    address.placeholder=preset?"Wird aus den Angaben oben erstellt":addresses[kind][0];
-    $("borgbaseAccess").hidden=next!=="borgbase";
-    $("addressHelp").textContent=preset?.hint || (data.webSetup && kind==="local"?localHint:addresses[kind][1]);
-    $("keyHint").textContent=preset?.key || "Hinterlege den öffentlichen Schlüssel beim SSH-Anbieter, bevor du den Standort freigibst.";
+    address.placeholder=selected?.urlOnly?"ssh://ID@ID.repo.borgbase.com/./repo":preset?"Wird aus den Angaben oben erstellt":addresses[kind][0];
+    $("borgbaseAccess").hidden=selected!==sshProviders.borgbase;
+    $("addressHelp").textContent=selected?.hint || (data.webSetup && kind==="local"?localHint:addresses[kind][1]);
+    $("keyHint").textContent=selected?.key || "Hinterlege den öffentlichen Schlüssel beim SSH-Anbieter, bevor du den Standort freigibst.";
     if (preset) {
       let generated=user.value?user.value+preset.suffix:"";
       user.oninput=()=>{

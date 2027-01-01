@@ -116,15 +116,18 @@ def main(work, playwright):
     assert page.is_editable("#address")
     page.select_option("#sshProvider", "borgbase")
     page.fill("#siteName", "borgbase")
-    page.fill("#sshUser", "myrepo")
+    assert page.is_hidden("#sshFields") and page.is_editable("#address")
+    url = "ssh://myrepo@myrepo.repo.borgbase.com/./repo"
+    page.fill("#address", url)
     page.check("#borgbaseAppend")
     page.click("[data-pane=retention]")
     assert page.is_checked("#append") and page.is_disabled("#keepWeekly")
     page.click("#saveSite")
     page.wait_for_selector("[data-edit=borgbase]")
     saved = state.preferences()["sites"]["borgbase"]
-    assert saved["address"] == "ssh://myrepo@myrepo.repo.borgbase.com:22/./repo" and saved["append"]
+    assert saved["address"] == url and saved["append"]
     page.click("[data-edit=borgbase]")
+    assert page.input_value("#address")==url and page.is_hidden("#sshFields")
     assert page.input_value("#sshProvider")=="borgbase" and page.is_checked("#borgbaseAppend")
     page.keyboard.press("Escape")
     page.click("#addSite")
