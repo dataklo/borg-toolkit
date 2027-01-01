@@ -51,6 +51,10 @@ const phases = {identity:"Repository-ID prüfen",mismatch:"Repository ausgetausc
   sources:"Quellen",state:"Statusdatei",append:"Nur anhängen",retained:"Ohne Bereinigung",complete:"Abgeschlossen",interrupted:"Abbruch"};
 const kinds = {local:"Lokal",ssh:"SSH",s3:"S3",smb:"SMB",nfs:"NFS"};
 const pages = {storage:"Speicher",restore:"Restore-Assistent",sites:"Standorte",overview:"Backup-Übersicht",history:"Backup-Verlauf",checks:"Systemcheck",settings:"Einstellungen"};
+const helpPages={storage:"speicher",restore:"restore",sites:"standorte",overview:"start",history:"verlauf",checks:"systemcheck",settings:"einstellungen"};
+function helpLink(topic,label="Hilfe") {
+  return `<a class="link context-help" href="https://github.com/dataklo/borg-toolkit/blob/main/docs/HILFE.md#${encodeURIComponent(topic)}" target="_blank" rel="noopener noreferrer" title="GitHub-Hilfe in neuem Tab öffnen">${esc(label)} ↗</a>`;
+}
 const badge = status => `<span class="badge ${status}">${labels[status]}</span>`;
 const count = r => r.repos.filter(x=>x.status==="ok").length;
 function elapsed(r) {
@@ -364,6 +368,7 @@ function render() {
   $("startBackup").onclick=startBackup;
   $("startBackup").disabled=data.job.status==="running" || data.runs[0]?.status==="running";
   $("title").textContent=pages[page];
+  $("pageHelp").innerHTML=helpLink(helpPages[page]);
   $("host").innerHTML=icon("server")+esc(data.host);
   $("time").textContent="Stand "+new Date(data.now*1000).toLocaleTimeString("de-DE");
   document.querySelectorAll("nav a").forEach(a=>a.setAttribute("aria-current",a.hash==="#"+page?"page":"false"));

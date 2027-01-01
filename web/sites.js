@@ -5,7 +5,7 @@ const weekdays = ["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag
 const addresses = {
   local:["/srv/backups/borg","Absoluter Pfad zu einem eigenen Repository. Bei Wechselmedien den Mount separat absichern."],
   ssh:["ssh://user@host:22/./borg/repo","Ohne Passwort. Bei der Freigabe erhältst du den öffentlichen SSH-Schlüssel für den Hoster."],
-  smb:["//nas/backups","Die SMB-Zugangsdaten liegen auf dem Server in /etc/borg-toolkit/creds/NAME.cred. Pro Ziel wird ein Unterordner angelegt."],
+  smb:["//nas/backups","Nur //Server/Freigabe angeben. Das Toolkit legt dort einen Unterordner mit der Standortkennung an."],
   nfs:["nas:/export/backups","Das Toolkit verwendet einen eigenen Unterordner mit dem Namen des Ziels."],
   s3:["remote:bucket/repo","Experimentell. rclone auf dem Server einrichten. Nur als zusätzliche Kopie verwenden."],
   native:["","Die Verbindung wird über die Konfigurationsdatei auf dem Server verwaltet."]
@@ -133,7 +133,7 @@ function openEditor(title, body) {
   const modal=$("editor");
   modal.innerHTML=`<div class="card-head"><h2 id="editorTitle">${title}</h2><button id="cancelEdit" aria-label="Schließen">${icon("close")}</button></div>
     ${body}<div id="siteError" role="alert" hidden></div>`;
-  modal.onclose=()=>{if (!modal.open) modal.querySelectorAll('input[type="password"]').forEach(input=>input.value="");};
+  modal.onclose=()=>{if (!modal.open) modal.querySelectorAll('input[type="password"],.smb-fields input').forEach(input=>input.value="");};
   $("cancelEdit").onclick=()=>modal.close();
   if (!modal.open) modal.showModal();
 }
@@ -145,6 +145,7 @@ function siteError(message) {
 }
 function danger() {
   openEditor("Danger · Verwaltung entsperren",`<form id="unlock" class="edit-section">
+    ${helpLink("entfernen","Was wird entfernt?")}
     ${confirmPassword}<button class="primary">Entsperren</button></form>`);
   $("unlock").onsubmit=async event=>{
     event.preventDefault();
@@ -185,6 +186,15 @@ const sshProviders={
     hint:"Zugewiesenen Host und Pfad im Home-Verzeichnis angeben oder Benutzer@Host:Pfad ins Feld „Benutzer“ einfügen. Das Toolkit nutzt auf rsync.net automatisch borg14.",
     key:"Hinterlege den öffentlichen Schlüssel in den SSH-Zugangsdaten bei rsync.net."}
 };
+
+function connectionHelp(kind,provider="custom",address="") {
+  if (kind!=="ssh") return helpLink(({native:"standorte",local:"lokaler-speicher"})[kind]||kind,"Hilfe zu "+siteKinds[kind]);
+  if (address) {
+    const host=address.split("/")[2]?.split("@").pop().split(":")[0].toLowerCase();
+    provider=Object.keys(sshProviders).find(id=>host?.endsWith(sshProviders[id].suffix))||"custom";
+  }
+  return helpLink(({custom:"ssh",rsync:"rsyncnet"})[provider]||provider,"Hilfe zu "+(sshProviders[provider]?.label||"SSH")+" und Zugriffsrechten");
+}
 
 // Keep the original URL as the only stored connection field, including for JSON profiles.
 function sshEditor(locked,site,draft) {
@@ -227,6 +237,7 @@ function sshEditor(locked,site,draft) {
     const kind=$("kind").value, ssh=kind==="ssh";
     $("sshProviderLabel").hidden=!ssh || locked;
     const selected=ssh && !locked?sshProviders[provider.value]:null;
+    $("targetHelp").innerHTML=connectionHelp(kind,provider.value,locked?site.address:"");
     const next=selected && !selected.urlOnly?provider.value:"";
     const preset=sshProviders[next];
     if (active!==next) {
@@ -303,6 +314,8 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       </fieldset>
       <label id="addrLabel">Zieladresse<input id="address" maxlength="512" value="${esc(s.address)}" ${locked?"readonly":""}></label>
       <small id="addressHelp"></small>
+      <div id="targetHelp"></div>
+      <div id="targetAuth" hidden></div>
       <div id="borgbaseAccess" hidden>
         <label class="tick"><input id="borgbaseAppend" type="checkbox"> Append-Only Access</label>
         <small>These keys can't clean up old data. Aktiviere dieses Recht auch für den Schlüssel bei BorgBase. Im Toolkit entfällt die Archivbereinigung.</small>
@@ -316,6 +329,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       <label class="tick"><input type="checkbox" id="enabled" ${s.enabled?"checked":""}> Ziel aktivieren, sobald es freigegeben ist</label>
     </div>
     <div class="edit-section" data-section="plan">
+      ${helpLink("zeitplan","Hilfe zu Zeitplan, Kompression und Upload")}
       <div class="between"><h3>Sicherungsprofil</h3><select id="preset" aria-label="Voreinstellung">
         <option value="">Eigene Werte</option><option value="local">Täglich · Schnell</option>
         <option value="remote">Wöchentlich · Ausgewogen</option><option value="cold">Monatsarchiv · Kompakt</option></select></div>
@@ -333,6 +347,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       <label id="rateLabel">Upload-Limit (KiB/s, 0 für unbegrenzt)<input id="upload" type="number" min="0" max="10000000" value="${s.upload}" required></label>
     </div>
     <div class="edit-section" data-section="retention">
+      ${helpLink("aufbewahrung","Hilfe zu Aufbewahrung und Löschschutz")}
       <h3>Welche Archive sollen bleiben?</h3>
       <div class="rule-grid">${Object.entries(retention).map(([k,v])=>`<label>${v}<input id="${k}" type="number" min="0" max="9999" value="${s[k]}" required></label>`).join("")}</div>
       <small>Alle Werte auf 0 behalten alles. Jede aktive Regel schützt weitere Archive dieses Hosts. Borg behält pro Zeitraum die letzte passende Sicherung. Ältere Archive außerhalb der Regeln können gelöscht werden.</small>
@@ -343,6 +358,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       <small>Gegen Löschungen außerhalb des Toolkits hilft eine Beschränkung beim Anbieter oder eine unveränderliche Kopie. Append-only ist nach Freigabe gesperrt.</small>
     </div>
     <div class="edit-section" data-section="storage"><h3>Speicher und Wiederholungen</h3>
+      ${helpLink("betrieb","Hilfe zu Kapazität und Wiederholungen")}
       <label>Maximale Kapazität in GB<input id="capacity" type="number" min="0" max="10000000" value="${s.capacity}" required></label>
       <small>0 verwendet die Servervorgabe oder das Dateisystem. Bei einem Hoster die gebuchte Quote in GB eintragen. Das ist eine Anzeige- und Warngrenze.</small>
       <div class="edit-row"><label>Weitere Versuche<input id="retries" type="number" min="0" max="8" value="${s.retries}" required></label>
@@ -351,7 +367,9 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       <small>Ein neuer Versuch kann bereits gespeicherte Blöcke wiederverwenden. Borg durchsucht die Quellen erneut.</small>
       <small>Bei Fehlern nur dieses Ziel erneut sichern, ohne Bereinigung. Der Backup-Timer muss aktiv sein. 0 Versuche schaltet Wiederholungen ab.</small>
     </div>
-    <div class="edit-section" data-section="guard"><h3>Schutz vor unvollständigen Backups</h3>
+    <div class="edit-section" data-section="guard">
+      ${helpLink("schutz","Hilfe zu Grenzwerten und Tests")}
+      <h3>Schutz vor unvollständigen Backups</h3>
       <div class="edit-row timing">
         <label>Mindestens Dateien<input type="number" id="minFiles" required min="0" max="1000000000" value="${s.minFiles}"></label>
         <label>Weniger Dateien (%)<input type="number" id="maxDrop" required min="0" max="100" value="${s.maxDrop}"></label>
@@ -374,6 +392,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       <small>0 Tage prüft das letzte erfolgreiche Archiv nach jedem Lauf. Die Stichprobe landet nur im temporären Speicher des Servers. Die Automatik muss aktiv sein.</small>
     </div>
     <div class="edit-section" data-section="sources"><h3>Quellen</h3>
+      ${helpLink("quellen","Hilfe zu Quellen und Ausschlüssen")}
       <label class="tick"><input id="allSources" type="checkbox" ${s.sources.length?"":"checked"}> Alle konfigurierten Quellen, auch zukünftige</label>
       <div id="sourceList">${sourceNames.map(id=>`<label class="tick"><input type="checkbox" value="${esc(id)}" ${s.sources.includes(id)?"checked":""}>${esc(id)}${data.sources?.includes(id)?"":" (fehlt)"}</label>`).join("")||"Zuerst eine Quelle anlegen."}</div>
       <label>Ausschlüsse für dieses Ziel<textarea rows="5" id="excludes" placeholder="*.tmp&#10;Cache&#10;Downloads/*.iso">${esc(s.excludes.join("\n"))}</textarea></label>
@@ -405,12 +424,14 @@ function editSite(name="",clone=false,pane="target",draft=null) {
   $("getSshKey").onclick=()=>{
     const id=$("siteName").value.trim();
     const keyHint=esc($("keyHint").textContent);
-    const saved={endpoints:ssh.remember(),fields:Object.fromEntries([...form.querySelectorAll("input[id],select[id],textarea[id]")].map(field=>
+    const keyHelp=connectionHelp("ssh",$("sshProvider").value,s.kind==="ssh" && locked?s.address:"");
+    const saved={endpoints:ssh.remember(),fields:Object.fromEntries([...form.querySelectorAll("input[id],select[id],textarea[id]")].filter(field=>!field.closest("#targetAuth")).map(field=>
       [field.id,field.type==="checkbox"?field.checked:field.value])),
       sources:[...$("sourceList").querySelectorAll("input:checked")].map(field=>field.value)};
     if (!/^[\w][\w.-]{0,95}$/.test(id) || id==="__proto__")
       return siteError("Zuerst eine gültige Standortkennung eintragen.");
     openEditor("SSH-Schlüssel abrufen",`<form id="sshKeyForm" class="edit-section">
+      ${keyHelp}
       <p>Der Schlüssel gehört zur Standortkennung ${esc(id)}. ${keyHint}</p>
       ${confirmPassword}
       <button class="primary">Schlüssel anzeigen</button>
@@ -419,6 +440,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       e.preventDefault();
       runJob({action:"sshKey",kind:"ssh",name:id,current:$("approvePassword").value},job=>{
         openEditor("Öffentlicher SSH-Schlüssel",`<div class="edit-section">
+          ${keyHelp}
           <p>${keyHint}</p>
           ${siteCommand(job.publicKey)}
           <button type="button" class="primary" id="backSite">Zurück zum Standort</button>
@@ -444,6 +466,22 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     $("addrLabel").hidden=kind==="native";
     $("rateLabel").hidden=!["ssh","native"].includes(kind);
     $("sshKeyHelp").hidden=kind!=="ssh";
+    const auth=$("targetAuth");
+    auth.hidden=kind!=="smb";
+    auth.replaceChildren();
+    $("saveSite").textContent="Standort speichern";
+    if (kind==="smb") {
+      if (locked) auth.innerHTML="<small>Gespeicherte Zugangsdaten bleiben auf dem Server. Zum Ändern siehe SMB-Hilfe.</small>";
+      else if (!data.webSetup) auth.innerHTML=smbServerHint;
+      else {
+        auth.innerHTML=smbFields("draft");
+        auth.oninput=()=>{
+          const filled=Boolean(smbValues());
+          $("smbUser").required=$("smbPassword").required=filled;
+          $("saveSite").textContent=filled?"Speichern und weiter":"Standort speichern";
+        };
+      }
+    }
   }
   function packing() {
     const chunk=$("chunks").value;
@@ -528,6 +566,36 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     if (ruleKeys.some(k=>profile[k]) && (!existing || ruleKeys.some(k=>profile[k]!==s[k])) &&
         !confirm("Diese Regeln erlauben das Löschen älterer Archive ab der nächsten regulären Sicherung. "+retentionSummary(profile)+". Speichern?")) return;
     const next={...data.overrides,sites:{...data.overrides.sites,[id]:profile}};
+    // Only the profile goes to /api/sites. Credentials pass to the separate
+    // approval form and leave the browser only with the confirmed targetAdd.
+    const smb=profile.kind==="smb" && smbValues();
+    if (smb) {
+      if (!smb.user || !smb.password) {
+        selectPane("target");
+        return siteError("SMB-Benutzer und SMB-Passwort gemeinsam angeben.");
+      }
+      const save=$("saveSite");
+      if (save.disabled) return;
+      save.disabled=true;
+      form.inert=true;
+      try {
+        const saved=await siteRequest("/api/sites",{settings:next});
+        if (!form.isConnected || !$("editor").open) return refresh();
+        data.overrides=saved;
+        render();
+        activateSite(id);
+        $("smbUser").value=smb.user;
+        $("smbDomain").value=smb.domain;
+        $("smbPassword").value=smb.password;
+        $("editor").scrollTop=0;
+      } catch (error) {
+        if (form.isConnected) siteError(error.message);
+      } finally {
+        form.inert=false;
+        save.disabled=false;
+      }
+      return;
+    }
     await submitSites("/api/sites",{settings:next});
   };
 }
@@ -594,14 +662,17 @@ function sourceHelp() {
     <div class="edit-row"><label>Kennung<input required id="sourceName" maxlength="96" placeholder="fotos"></label>
       <label>Typ<select id="sourceKind"><option value="local">Lokaler Ordner</option><option value="nfs">NFS</option><option value="smb">SMB</option></select></label></div>
     <label>Quellpfad<input required id="sourcePath" placeholder="/srv/fotos"></label>
-    ${data.webSetup?`<div id="sourceAuth"></div>${confirmPassword}`:""}
+    <div id="sourceGuide"></div>
+    <div id="sourceAuth"></div>${data.webSetup?confirmPassword:""}
     <button class="primary">${data.webSetup?"Quelle hinzufügen":"Befehle anzeigen"}</button>
     <div id="sourceCommands"></div></form>`);
   $("sourceKind").onchange=()=>{
     $("sourcePath").placeholder={local:"/srv/fotos",smb:"//nas/fotos",nfs:"nas:/export/fotos"}[$("sourceKind").value];
     $("sourcePath").value="";
     const kind=$("sourceKind").value;
-    if (data.webSetup) $("sourceAuth").innerHTML=kind==="smb"?smbFields():`<small>${kind==="local"?localHint:"NFS wird nur lesbar eingebunden."}</small>`;
+    $("sourceGuide").innerHTML=connectionHelp(kind);
+    $("sourceAuth").innerHTML=kind==="smb"?(data.webSetup?smbFields():smbServerHint):
+      `<small>${kind==="local"?localHint:"NFS wird nur lesbar eingebunden."}</small>`;
   };
   $("sourceKind").onchange();
   $("sourceForm").oninput=()=>{ $("sourceCommands").textContent=""; $("siteError").hidden=true; };
@@ -623,18 +694,26 @@ function sourceHelp() {
 
 const localHint="Unterordner auf der VM, standardmäßig in /srv, /media oder /mnt. Die übergeordneten Ordner müssen vorhanden und gegen fremde Änderungen geschützt sein. Für Ziele einen neuen oder leeren Ordner wählen.";
 const confirmPassword='<label>Mit dem Webpasswort bestätigen<input id="approvePassword" type="password" autocomplete="current-password" maxlength="128" required></label>';
-function smbFields(retry=false) {
-  const required=retry?"":"required";
-  return `<small>${retry?"Bei bereits gespeicherten SMB-Zugangsdaten alle drei Felder leer lassen.":"Verwende eine eigene Kennung pro Freigabe. Die Zugangsdaten werden auf der VM gespeichert."}</small>
-    <div class="edit-row"><label>SMB-Benutzer<input id="smbUser" maxlength="256" autocomplete="off" ${required}></label>
+const smbServerHint=`<small>Webfreigabe deaktiviert. Benutzer und Passwort direkt auf der VM mit <code>sudo /opt/borg-toolkit/bin/smb-credentials.sh KENNUNG</code> hinterlegen. KENNUNG durch den gewählten Namen ersetzen.</small>`;
+function smbFields(mode="required") {
+  const required=mode==="required"?"required":"";
+  const hint=mode==="draft"?"Mit NAS-Zugangsdaten geht es nach dem Speichern zur Freigabe per Webpasswort. Alle drei Felder leer lassen, um nur einen Entwurf zu speichern.":
+    mode==="retry"?"Bei bereits gespeicherten SMB-Zugangsdaten alle drei Felder leer lassen.":
+    "Verwende das Konto für die NAS-Freigabe. Das Webpasswort bestätigst du separat.";
+  return `<div class="smb-fields"><b>SMB-Zugangsdaten</b><small>${hint}</small>
+    <div class="edit-row"><label>SMB-Benutzer<input id="smbUser" pattern=".*\\S.*" title="SMB-Benutzernamen eintragen" maxlength="256" autocomplete="off" ${required}></label>
     <label>Domäne (optional)<input id="smbDomain" maxlength="256" autocomplete="off"></label></div>
-    <label>SMB-Passwort<input type="password" maxlength="256" id="smbPassword" autocomplete="off" ${required}></label>`;
+    <label>SMB-Passwort<input type="password" maxlength="256" id="smbPassword" autocomplete="off" ${required}></label></div>`;
+}
+function smbValues() {
+  if (!$("smbUser")) return null;
+  const user=$("smbUser").value.trim(), domain=$("smbDomain").value.trim(), password=$("smbPassword").value;
+  return user||domain||password?{user,domain,password}:null;
 }
 function approval() {
   const values={current:$("approvePassword").value};
-  if ($("smbUser") && ($("smbUser").value||$("smbDomain").value||$("smbPassword").value)) {
-    values.smb={user:$("smbUser").value,domain:$("smbDomain").value,password:$("smbPassword").value};
-  }
+  const smb=smbValues();
+  if (smb) values.smb=smb;
   return values;
 }
 function activateSite(name,publicKey="") {
@@ -645,7 +724,8 @@ function activateSite(name,publicKey="") {
     <h3>${esc(name)} · ${siteKinds[kind]}</h3>
     <code>${esc(address)}</code>
     ${kind==="local"?`<small>${localHint}</small>`:""}
-    ${kind==="smb"?smbFields(data.inventory?.[name]?.pending):""}
+    ${connectionHelp(kind,"custom",address)}
+    ${kind==="smb"?smbFields(data.inventory?.[name]?.pending?"retry":"required"):""}
     ${kind==="ssh"?`<p>Hinterlege den öffentlichen Schlüssel beim Hoster und prüfe dessen SSH-Hostschlüssel vor der Freigabe. Die erste unbekannte Hostkennung wird automatisch gespeichert.</p>
       ${publicKey?siteCommand(publicKey):""}`:""}
     ${getKey?"":`<p>Prüfe die Adresse. Das Toolkit erstellt dort ein neues verschlüsseltes Repository${append?" im Append-only-Modus":""}. Bei laufender Automatik kann das Ziel ab dem nächsten Termin gesichert werden.</p>`}
@@ -664,6 +744,7 @@ function recoveryDialog(upload) {
   const cmd = "sudo /opt/borg-toolkit/bin/configctl.sh ";
   openEditor(upload?"Notfallarchiv importieren":"Notfallarchiv exportieren",`
     <form class="edit-section" id="recoveryForm">
+      ${helpLink("notfallarchiv","Hilfe zu Export und Import")}
       ${upload?`<p>Nur auf einem frisch eingerichteten Server. Dieses Paket kann ausführbare Hooks enthalten. Verwende ausschließlich dein eigenes, geprüftes Archiv.</p>
         <label>Verschlüsseltes Notfallarchiv · maximal 16 MiB<input id="recoveryFile" type="file" accept=".btk" required></label>
         <p>Der Upload legt nur die verschlüsselte Datei ab. Du bestätigst die Installation danach über SSH.</p>`:

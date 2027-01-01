@@ -1,5 +1,7 @@
 # Borg Toolkit
 
+[Hilfe zur Weboberfläche](docs/HILFE.md) · [SMB einrichten](docs/HILFE.md#smb) · [Berechtigungen bei rsync.net](docs/HILFE.md#rsyncnet) · [Einstellungen](docs/HILFE.md#einstellungen)
+
 ## Ubuntu Server 26.04 LTS Minimal mit einem Befehl installieren
 
 **Ab RC15 vor der Installation** im Ubuntu-Installer die LVM-Gruppe mit LUKS verschlüsseln und die Entsperrphrase außerhalb der VM verwahren. Die VM muss nach einem Neustart entsperrt werden. [Datenschutz und Wiederherstellung](#notfallarchiv)
@@ -191,6 +193,8 @@ Unter **Standorte → Standort anlegen → Zieltyp → SSH / Borg-Host** erschei
 
 ### rsync.net mit Borg ab RC20
 
+[Empfohlene Schlüsselrechte bei rsync.net](docs/HILFE.md#rsyncnet) für Dateisystem, SSH-Verzeichnis und Passwortanmeldung.
+
 Wähle **SSH-Endpunkt → rsync.net**. Du kannst die Felder einzeln ausfüllen oder die Kurzadresse `12345@ch-s011.rsync.net:backup-server01` ins Feld **Benutzer** einfügen. Ersetze die Beispieldaten durch deine Kontokennung, den zugewiesenen Host und einen relativen Pfad im Home-Verzeichnis. Das Beispiel ergibt `ssh://12345@ch-s011.rsync.net:22/./backup-server01`. Verwende für jedes weitere Repository im selben Konto einen eigenen Pfad und eine eigene Standortkennung.
 
 Bei SSH-Zielen unter `*.rsync.net` setzt das Toolkit automatisch `BORG_REMOTE_PATH=borg14`. Das entspricht `--remote-path=borg14` und gilt auch für vorhandene Adressen, Backups, Prüfungen, Bereinigung und Wiederherstellungen. Neue Repositories legt das Toolkit mit `repokey-blake2` an, exportiert den Schlüssel und prüft dann den Zugriff mit `borg info`. Sichere Schlüssel und Passphrase außerhalb der VM. Bestehende Repositories über `--existing` einbinden und die passende Passphrase verwenden.
@@ -294,6 +298,8 @@ sudo journalctl -u backup.service -n 100 --no-pager
 ```
 
 ## SMB als Quelle und Ziel
+
+Ab RC21 erscheinen bei aktiver Webfreigabe **SMB-Benutzer**, **Domäne** und **SMB-Passwort** direkt beim Anlegen eines Ziels. **Speichern und weiter** öffnet die Freigabe mit dem Webpasswort. Erst nach dieser Bestätigung werden die Zugangsdaten gesendet. Leere Felder speichern einen Entwurf. Der [SMB-Leitfaden](docs/HILFE.md#smb) erklärt auch die Rechte für Quellen und Ziele und die Einrichtung ohne Webfreigabe.
 
 Unter **Standorte → Quelle einrichten** bzw. **Standort anlegen** den Typ SMB und eine Freigabe wie `//nas/Team Daten` auswählen. Eine Kennung pro Verbindung verwenden. Mit Webfreigabe gibst du Benutzer, optionale Domäne und Passwort direkt im geschützten Formular ein. Ohne Webfreigabe für jede Kennung `sudo /opt/borg-toolkit/bin/smb-credentials.sh KENNUNG` ausführen. Vorhandene Zugangsdaten bei Bedarf über `sudoedit /etc/borg-toolkit/creds/KENNUNG.cred` aktualisieren. Die Datei muss root gehören und Modus 600 oder 400 haben. Quellen werden standardmäßig nur lesbar eingebunden. Für ein Webziel verwendet das Toolkit ein eigenes Unterverzeichnis auf der Freigabe. Bereits eingebundene Freigaben werden auf Typ und Namen geprüft.
 

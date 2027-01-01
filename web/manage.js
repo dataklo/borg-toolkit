@@ -75,6 +75,7 @@ function startBackup() {
   const names=readyNames();
   if (!names.length) { location.hash="sites"; return toast("Bitte erst ein Ziel freigeben."); }
   openEditor("Backup starten",`<div class="edit-section">
+    ${helpLink("start","Hilfe zum ersten Backup")}
     <label>Auswahl<select id="backupSelection"><option value="">Alle aktiven Ziele</option>${names.map(n=>`<option value="${esc(n)}">${esc(n)}${siteProfile(n).enabled?"":" (pausiert)"}</option>`).join("")}</select></label>
     <p>Der manuelle Lauf sichert unabhängig vom Zeitplan und behält alle Archive. Die Einzelauswahl erlaubt auch einen einmaligen Lauf für ein pausiertes Ziel.</p>
     <small>${jobsLabel(settings.jobs)} · ${settings.stagger||0} Min. Startabstand · ${settings.load?settings.load+" % Lastgrenze":"ohne Lastgrenze"}</small>
@@ -343,6 +344,7 @@ function reviewPackages(scope) {
   const expired=data.now>=info.expires || data.now<info.time;
   const canInstall=!expired && !plan.blocked && plan.changes.length && data.job?.status!=="running" && data.runs[0]?.status!=="running";
   openEditor("Updates · "+packageScopes[scope],`<div class="edit-section">
+    ${helpLink("updates","Hilfe zu Systemupdates")}
     <b>${plan.changes.length} Paketänderungen auf ${esc(data.host)}</b>
     <div class="package-list">${plan.changes.map(p=>`<div><b>${esc(p.name)}</b><span>${esc(p.old||"neu")} → ${esc(p.new)}</span></div>`).join("")}</div>
     ${canInstall?`<p>${scope==="system"?"Das betrifft auch andere Dienste auf der VM. ":""}Dienste können neu starten, die Verbindung kann abbrechen. Geplante Sicherungen warten bis zum Ende der Wartung.</p>
@@ -375,6 +377,7 @@ function chooseToolkit(latestOnly=false) {
   if (latestOnly) rows=rows.filter(row=>row.revision===head);
   if (!rows.length) return warn("Bitte erneut nach Toolkit-Updates suchen.");
   openEditor(latestOnly?"Neueste Toolkit-Version installieren":"Toolkit-Version auswählen",`<form class="edit-section" id="toolkitForm">
+    ${helpLink("updates","Hilfe zur Versionswahl")}
     <p>Installiert · ${esc(data.version)} · ${esc(rows[0].base.slice(0,10))}</p>
     <label>Zielversion<select id="toolkitRevision" required>
       ${latestOnly?"":'<option value="">Bitte auswählen</option>'}
@@ -411,6 +414,7 @@ function mailPanel() {
 function editMail() {
   const cfg=data.mail||{port:587,mode:"starttls",recipients:[],enabled:false,warnings:true};
   openEditor("E-Mail-Benachrichtigungen",`<form id="mailForm" class="edit-section">
+    ${helpLink("e-mail","Hilfe zu SMTP und Alarmen")}
     <small>Nur ausgehende Nachrichten. Ein Versandfehler hat keinen Einfluss auf deine Sicherungen.</small>
     <label class="tick"><input id="mailEnabled" type="checkbox" ${cfg.enabled?"checked":""}> Bei Fehlern automatisch E-Mails senden</label>
     <label class="tick"><input id="mailWarnings" type="checkbox" ${cfg.warnings?"checked":""}> Auch Warnungen senden, etwa bei knappem Speicher</label>

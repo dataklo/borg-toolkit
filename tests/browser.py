@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web"))
 import jobs
@@ -53,7 +53,20 @@ def main(work, playwright):
     page.wait_for_selector("#sourceForm")
     page.select_option("#sourceKind", "smb")
     page.wait_for_selector("#smbPassword")
+    assert page.get_attribute("#sourceGuide a", "href").endswith("HILFE.md#smb")
     assert page.is_visible("#approvePassword")
+    page.fill("#sourceName", "nas-source")
+    page.fill("#sourcePath", "//nas/Daten")
+    page.fill("#smbUser", "readonly")
+    page.fill("#smbPassword", "source-test-secret")
+    page.fill("#approvePassword", password)
+    page.route("**/api/action", lambda route: route.fulfill(status=409,json={"error":"Test"}), times=1)
+    with page.expect_request("**/api/action") as sent:
+        page.click("#sourceForm button.primary")
+    req = sent.value.post_data_json
+    assert req.pop("current")==password and req["smb"]==dict(user="readonly", domain="", password="source-test-secret")
+    assert jobs.validate(req)[:2]==("sourceAdd","nas-source")
+    page.wait_for_selector("#siteError:visible")
     page.select_option("#sourceKind", "local")
     assert not page.locator("#smbPassword").count()
     page.keyboard.press("Escape")
@@ -80,6 +93,9 @@ def main(work, playwright):
     assert not page.locator("#siteForm").evaluate("form=>form.checkValidity()")
     page.fill("#sshPort", "23")
     page.select_option("#sshProvider", "rsync")
+    help_link = page.locator("#targetHelp a")
+    assert help_link.get_attribute("href") == "https://github.com/dataklo/borg-toolkit/blob/main/docs/HILFE.md#rsyncnet"
+    assert help_link.get_attribute("target") == "_blank" and "noreferrer" in help_link.get_attribute("rel")
     page.fill("#sshUser", "12345")
     assert not page.input_value("#sshHost")
     assert "borg14" in page.inner_text("#addressHelp")
@@ -99,6 +115,7 @@ def main(work, playwright):
     assert page.input_value("#address") == "ssh://12346@de01.rsync.net:22/./borg/test"
     page.select_option("#sshProvider", "hetzner")
     assert page.input_value("#sshPath") == "./borg/helsinki"
+    assert help_link.get_attribute("href").endswith("#hetzner")
     for width in (320, 1360):
         page.set_viewport_size(dict(width=width, height=920))
         assert page.locator("#editor").evaluate("el=>el.scrollWidth<=el.clientWidth")
@@ -127,6 +144,7 @@ def main(work, playwright):
     assert page.input_value("#address")=="ssh://u123@u123.your-storagebox.de:23/./"
     assert page.is_editable("#address")
     page.select_option("#sshProvider", "borgbase")
+    assert help_link.get_attribute("href").endswith("#borgbase")
     page.fill("#siteName", "borgbase")
     assert page.is_hidden("#sshFields") and page.is_editable("#address")
     url = "ssh://myrepo@myrepo.repo.borgbase.com/./repo"
@@ -145,6 +163,15 @@ def main(work, playwright):
     page.click("#addSite")
     page.fill("#siteName", "vault")
     page.select_option("#kind", "smb")
+    assert page.is_visible("#smbUser") and page.is_visible("#smbPassword")
+    assert help_link.get_attribute("href").endswith("#smb")
+    page.fill("#smbUser", "temporary")
+    assert page.locator("#smbPassword").evaluate("el=>el.required")
+    page.select_option("#kind", "nfs")
+    assert not page.locator("#smbUser").count()
+    assert help_link.get_attribute("href").endswith("#nfs")
+    page.select_option("#kind", "smb")
+    assert page.input_value("#smbUser") == ""
     page.fill("#address", "//nas/Team Daten")
     page.click("[data-pane=sources]")
     page.fill("#excludes", "*.tmp\nCache")
@@ -166,9 +193,31 @@ def main(work, playwright):
     page.click("[data-activate=vault]")
     assert page.is_visible("#smbUser") and page.is_visible("#approvePassword")
     page.keyboard.press("Escape")
+    page.click("[data-edit=vault]")
+    auth = dict(user="nas-test-account", domain="TESTGROUP", password=" spaces, $& <secret> ")
+    page.fill("#smbUser", auth["user"])
+    page.fill("#smbDomain", auth["domain"])
+    page.fill("#smbPassword", auth["password"])
+    with page.expect_request("**/api/sites") as draft:
+        page.click("#saveSite")
+    page.wait_for_selector("#approveSite")
+    assert all(v not in draft.value.post_data and v not in state.PREFS.read_text() for v in auth.values())
+    assert page.input_value("#smbPassword") == auth["password"]
+    assert not page.input_value("#approvePassword")
+    page.fill("#approvePassword", password)
+    page.route("**/api/action", lambda route: route.fulfill(status=409,json={"error":"Test"}), times=1)
+    with page.expect_request("**/api/action") as sent:
+        page.click("#approveSite button.primary")
+    req = sent.value.post_data_json
+    assert req.pop("current")==password and req["smb"]==auth
+    assert jobs.validate(req)[:2]==("targetAdd","vault")
+    page.wait_for_selector("#siteError:visible")
+    page.keyboard.press("Escape")
+    expect(page.locator("#smbPassword")).to_have_value("")
     with page.expect_download() as download:
         page.click("#export")
     document = json.loads(download.value.path().read_bytes())
+    assert all(v not in json.dumps(document) for v in auth.values())
     profile = document["settings"]["sites"]["vault"]
     assert profile["externalDays"] == 30 and profile["integrityDays"] == 90
     assert profile["days"] == [6, 7] and profile["excludes"] == ["*.tmp", "Cache"]
@@ -195,6 +244,7 @@ def main(work, playwright):
         page.set_viewport_size(dict(width=width, height=920))
         for pane in ("target", "sources", "plan", "storage", "guard", "retention"):
             page.click(f"[data-pane={pane}]")
+            assert page.is_visible(f"[data-section={pane}] .context-help")
             assert page.locator("#editor").evaluate("el=>el.scrollWidth<=el.clientWidth"), (width, pane)
     page.fill("#keepWeekly", "8")
     page.click("#previewRules")
@@ -302,6 +352,18 @@ def main(work, playwright):
     for width in (320, 1360):
         page.set_viewport_size(dict(width=width, height=920))
         assert page.locator("#editor").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    page.keyboard.press("Escape")
+    state.atomic(state.JOURNAL, dict(state.read_status(), webSetup=False))
+    page.click('nav a[href="#sites"]')
+    page.click("#addSite")
+    page.select_option("#kind","smb")
+    assert not page.locator("#smbPassword").count()
+    assert "smb-credentials.sh" in page.inner_text("#targetAuth")
+    page.keyboard.press("Escape")
+    page.click("#sourceHelp")
+    page.select_option("#sourceKind", "smb")
+    assert not page.locator("#smbPassword").count()
+    assert "smb-credentials.sh" in page.inner_text("#sourceAuth")
     page.keyboard.press("Escape")
     page.click('a[href="/access"]')
     page.check('input[value="custom"]')
