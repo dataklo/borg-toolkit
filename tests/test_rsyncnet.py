@@ -1,5 +1,6 @@
 """Borg SSH command selection and an offline client/server round trip."""
 import os
+import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -74,14 +75,18 @@ exec borg "$@"
         ssh.chmod(0o700)
         (self.root / "remote").mkdir()
         (self.root / "sample").write_text("restore me\n")
+        (self.root / "resources.json").write_text('{"rate":50}')
+        self.env["RELAY"] = str(COMMON.parents[1]/"web/ssh_pacing.py")
+        self.env["PYTHON"] = sys.executable
         self.env["BORG_PASSPHRASE"] = "disposable test repository"
         self.assertEqual(self.shell("""
             load_conf rsync.conf
             configure_repo_access
+            export BORG_RSH="$PYTHON '$RELAY' '$HOME' $BORG_RSH"
             borg init --make-parent-dirs --encryption=repokey-blake2 "$REPO_URL"
             borg key export "$REPO_URL" exported.key
             borg info --json "$REPO_URL" >/dev/null
-            borg create "$REPO_URL::first" sample
+            borg create --compression auto,zstd,19 "$REPO_URL::first" sample
             borg check --verify-data "$REPO_URL"
             borg extract --stdout "$REPO_URL::first" sample
         """), ["restore me"])

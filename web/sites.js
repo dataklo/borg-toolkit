@@ -11,7 +11,7 @@ const addresses = {
   native:["","Die Verbindung wird über die Konfigurationsdatei auf dem Server verwaltet."]
 };
 const defaultSite = {kind:"local", address:"", location:"", offsite:false, append:false, enabled:true,
-  cadence:"daily", day:1, at:"02:30", compression:"", chunks:"standard", keep:0, upload:0, sources:[], capacity:0, retries:3, delay:5,
+  cadence:"daily", day:1, at:"02:30", compression:"", chunks:"standard", keep:0, upload:0, io:"", network:"internet", sources:[], capacity:0, retries:3, delay:5,
   overlap:"queue",checkpoint:5,monitor:true,protect:false,externalDays:0,integrityDays:0,restoreTest:"off",testDays:7,sampleMiB:64,
   days:[],excludes:[],minFiles:1,maxDrop:50,maxSizeDrop:0,keepDaily:0,keepWeekly:0,keepMonthly:0,keepYearly:0};
 const retention={keep:"Letzte",keepDaily:"Täglich",keepWeekly:"Wöchentlich",keepMonthly:"Monatlich",keepYearly:"Jährlich"};
@@ -293,7 +293,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
   if (clone) {s.address=""; if(s.kind==="native") s.kind="local";}
   const locked=existing && Object.hasOwn(data.inventory||{},name);
   const types=locked||s.kind==="native"?{[s.kind]:siteKinds[s.kind]}:Object.fromEntries(Object.entries(siteKinds).filter(([k])=>k!=="native"));
-  const levels={"":"Serverwert","none":"Ohne","lz4":"LZ4 · Schnell"};
+  const levels={"":"Global übernehmen","none":"Ohne","lz4":"LZ4 · Schnell"};
   for(let n=1;n<=22;n++) levels["zstd,"+n]="Zstd "+n+(n===3?" · Ausgewogen":n===19?" · Kompakt":"");
   const sourceNames=[...new Set([...(data.sources||[]),...s.sources])];
   openEditor(existing?"Standort bearbeiten":clone?"Standort duplizieren":"Standort anlegen",`
@@ -343,10 +343,16 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       <small id="whenHelp"></small>
       <label>Wenn der vorherige Lauf noch aktiv ist<select id="overlap">${options({queue:"Einen Lauf direkt danach nachholen",skip:"Verpassten Termin verwerfen"},s.overlap)}</select></label>
       <small>Mehrere verpasste Termine werden zu einem Nachlauf zusammengefasst. Ein laufendes Backup wird nie abgebrochen.</small>
-      <div class="edit-row"><label>Kompression<select id="level">${options(levels,s.compression)}</select></label>
+      <div class="edit-row"><label>Kompression<select id="level">${options(levels,s.compression.replace(/^auto,/,""))}</select></label>
         <label>Deduplizierung · Blockgröße<select id="chunks">${options(chunkLabels,s.chunks)}</select></label></div>
+      ${compressionCheck("level",s.compression)}
       <small id="chunkHelp"></small>
-      <label id="rateLabel">Upload-Limit (KiB/s, 0 für unbegrenzt)<input id="upload" type="number" min="0" max="10000000" value="${s.upload}" required></label>
+      <label>I/O-Priorität<select id="siteIo">${options({"":"Global übernehmen",...ioLabels},s.io)}</select></label>
+      <div id="rateLabel" class="smb-fields">
+        <label>Netzwerk<select id="network">${options(networkLabels,s.network)}</select></label>
+        <div class="edit-row"><label>Upload-Limit<input id="upload" type="number" step="any" min="0" value="${s.upload}" required></label>
+        <label>Einheit<select id="uploadUnit">${options({"KiB/s":"KiB/s",...units},"KiB/s")}</select></label></div>
+        <small id="uploadHint"></small></div>
     </div>
     <div class="edit-section" data-section="retention">
       ${helpLink("aufbewahrung","Hilfe zu Aufbewahrung und Löschschutz")}
@@ -468,6 +474,8 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     $("addrLabel").hidden=kind==="native";
     $("rateLabel").hidden=!["ssh","native"].includes(kind);
     $("sshKeyHelp").hidden=kind!=="ssh";
+    $("upload").disabled=$("rateLabel").hidden;
+    uploadLimit();
     const auth=$("targetAuth");
     auth.hidden=kind!=="smb";
     auth.replaceChildren();
@@ -485,13 +493,22 @@ function editSite(name="",clone=false,pane="target",draft=null) {
       }
     }
   }
+  function uploadLimit() {
+    const n=Number($("upload").value), factor={"KiB/s":1,"Mbit/s":125000/1024,"MiB/s":1024}[$("uploadUnit").value];
+    const kib=Math.floor(n*factor);
+    $("upload").setCustomValidity(!$("rateLabel").hidden && (kib>10000000 || n>0 && kib<1)?"Zwischen 1 und 10.000.000 KiB/s oder 0 eingeben.":"");
+    $("uploadHint").textContent=(kib?"--upload-ratelimit "+kib+" KiB/s":"Kein eigenes Limit")+" · "+($("network").value==="local"?"Vom gemeinsamen Limit ausgenommen.":"Zusätzlich gilt das gemeinsame externe Limit.");
+    return kib;
+  }
+  $("upload").oninput=$("uploadUnit").onchange=$("network").onchange=uploadLimit;
   function packing() {
+    showCompression("level",settings.compression);
     const chunk=$("chunks").value;
-    $("chunkHelp").textContent=(chunk==="standard"?"Borg erkennt gleiche Blöcke automatisch.":"Kleinere Blöcke können bei kleinen Änderungen helfen. Sie benötigen mehr RAM und Metadaten.")+" Richtwerte für die mittlere Größe. Ein Wechsel kann vorübergehend mehr Platz belegen. "+advice($("level").value||settings.compression);
+    $("chunkHelp").textContent=(chunk==="standard"?"Borg erkennt gleiche Blöcke automatisch.":"Kleinere Blöcke können bei kleinen Änderungen helfen. Sie benötigen mehr RAM und Metadaten.")+" Ein Wechsel kann vorübergehend mehr Platz belegen.";
   }
   $("kind").onchange=connection;
   $("cadence").onchange=()=>schedule(1);
-  $("chunks").onchange=$("level").onchange=packing;
+  $("levelAuto").onchange=$("chunks").onchange=$("level").onchange=packing;
   $("allSources").onchange=()=>$("sourceList").hidden=$("allSources").checked;
   const ruleKeys=Object.keys(retention);
   const readRules=()=>Object.fromEntries(ruleKeys.map(k=>[k,Number($(k).value)]));
@@ -537,6 +554,7 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     const preset=$("preset").value;
     if (!preset) return;
     $("cadence").value={local:"daily",remote:"weekly",cold:"monthly"}[preset];
+    $("levelAuto").checked=false;
     $("level").value={local:"lz4",remote:"zstd,3",cold:"zstd,19"}[preset];
     $("chunks").value="standard";
     schedule(preset==="remote"?7:1);
@@ -558,13 +576,13 @@ function editSite(name="",clone=false,pane="target",draft=null) {
     const profile={days,excludes,...readRules(),minFiles:Number($("minFiles").value),
       maxDrop:Number($("maxDrop").value),maxSizeDrop:Number($("maxSizeDrop").value),kind:$("kind").value,address:$("address").value.trim(),location:$("location").value.trim(),
       offsite:$("offsite").checked,append:$("append").checked,enabled:$("enabled").checked,
-      cadence:$("cadence").value,day:Number($("day").value),at:$("cadence").value==="hourly"?"00:"+$("minute").value:$("at").value,compression:$("level").value,
+      cadence:$("cadence").value,day:Number($("day").value),at:$("cadence").value==="hourly"?"00:"+$("minute").value:$("at").value,compression:compressionValue("level"),
       protect:$("protect").checked,monitor:$("monitor").checked,overlap:$("overlap").value,
       externalDays:Number($("externalDays").value),integrityDays:Number($("integrityDays").value),
       checkpoint:Number($("checkpoint").value),restoreTest:$("restoreTest").value,
       testDays:Number($("testDays").value),sampleMiB:Number($("sampleMiB").value),
       capacity:Number($("capacity").value), retries:Number($("retries").value), delay:Number($("delay").value),
-      chunks:$("chunks").value,upload:$("rateLabel").hidden?0:Number($("upload").value),sources};
+      chunks:$("chunks").value,upload:$("rateLabel").hidden?0:uploadLimit(),io:$("siteIo").value,network:$("network").value,sources};
     if (ruleKeys.some(k=>profile[k]) && (!existing || ruleKeys.some(k=>profile[k]!==s[k])) &&
         !confirm("Diese Regeln erlauben das Löschen älterer Archive ab der nächsten regulären Sicherung. "+retentionSummary(profile)+". Speichern?")) return;
     const next={...data.overrides,sites:{...data.overrides.sites,[id]:profile}};

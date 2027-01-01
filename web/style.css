@@ -459,3 +459,17 @@ progress.critical {accent-color:#db4d4d}
 #mailForm,#mailTestForm {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 #mailRecipients {font:inherit;font-weight:400;padding:10px;border:1px solid var(--line);border-radius:8px;resize:vertical;max-width:100%}
 #mailPanel div {white-space:normal;width:auto;overflow-wrap:anywhere}
+
+.resources {grid-column:1/-1}
+.resource-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:18px;padding:18px 24px}
+.resource-grid div,.resource-note {font-size:13px;color:var(--muted)}
+.resource-grid strong {display:block;font-size:19px;color:var(--blue);padding:3px 0}
+.resource-note {border-top:1px solid var(--line);padding:14px 24px;overflow-wrap:anywhere}
+.resource-note p {margin-top:7px}
+#rateWindows {display:grid;gap:12px;min-width:0}
+#resourceForm {border-top:1px solid var(--line)}
+#resourceForm h3 {margin-top:10px}
+#resourceForm .tools {display:flex;flex-wrap:wrap;gap:12px}
+#resourceForm select,#resourceForm input:not([type=checkbox]) {width:100%}
+#resourceForm .edit-row,#rateLabel .edit-row {grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr))}
+#resourceForm .window {background:var(--light)}

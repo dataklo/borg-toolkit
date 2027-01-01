@@ -45,7 +45,7 @@ function bytes(n) {
 }
 const labels = {scheduled:"Plan erfüllt",ok:"Erfolgreich",error:"Fehler",running:"Läuft",partial:"Teilauswahl",
   skipped:"Übersprungen",interrupted:"Abgebrochen",pending:"Wartet",unseen:"Noch offen",late:"Überfällig",empty:"Noch kein Lauf"};
-const phases = {identity:"Repository-ID prüfen",mismatch:"Repository ausgetauscht",guard:"Sicherheitsprüfung",
+const phases = {control:"Ressourcensteuerung",ram:"Zu wenig RAM",timeout:"Wartezeit überschritten",identity:"Repository-ID prüfen",mismatch:"Repository ausgetauscht",guard:"Sicherheitsprüfung",
   drop:"Dateizahl stark gesunken",shrink:"Datenmenge stark gesunken",empty:"Zu wenige Dateien",duplicate:"Doppeltes Ziel",config:"Konfiguration",init:"Vorbereitung",mount:"Einbinden",create:"Archivierung",prune:"Aufbewahrung",
   compact:"Speicherfreigabe",backup:"Sicherung",pre_hook:"Vorbereitungsskript",post_hook:"Nachbereitungsskript",
   sources:"Quellen",state:"Statusdatei",append:"Nur anhängen",retained:"Ohne Bereinigung",complete:"Abgeschlossen",interrupted:"Abbruch"};
@@ -61,7 +61,7 @@ function elapsed(r) {
   const end = r?.end || (r?.status==="running" ? data.now : null);
   return end && r.start ? duration(end - r.start) : "–";
 }
-const method = s => esc(s.replace("zstd,","Zstd ").replace("lz4","LZ4").replace("none","Ohne"));
+const method = s => esc(s.replace("auto,","Auto · ").replace("zstd,","Zstd ").replace("lz4","LZ4").replace("none","Ohne"));
 let data, page, settings, previous, filter = "all", busy = false, toastTimer;
 
 function hero() {
@@ -82,7 +82,7 @@ function hero() {
     const active = run.repos.filter(x=>x.status==="running").length;
     const queued = run.repos.filter(x=>x.status==="pending").length;
     sub = active + " aktiv · " + queued + " in der Warteschlange · Start " + date(run.start);
-    if (run.waiting) sub+=" · "+esc(run.waiting.name)+(run.waiting.reason==="load"?" wartet auf geringere Last":" wartet auf den Startabstand");
+    if (run.waiting) sub+=" · "+esc(run.waiting.name)+" wartet auf "+(waitingReasons[run.waiting.reason]||"Start");
     const forecast=data.forecast;
     if (forecast?.uncertain) sub+=" · Laufzeitprognose unsicher: länger als bisherige Vergleichsläufe";
     else if (forecast) {
@@ -170,7 +170,7 @@ function jobSelector() {
     <small id="modeSummary"></small></div>`;
 }
 
-let jobOverride;
+let jobOverride, resourceBaseline;
 function chooseMode(value) {
   jobOverride=value;
   const jobs = value ?? data.defaults.jobs;
@@ -226,6 +226,7 @@ function checks() {
 }
 
 function advice(c) {
+  if (c.startsWith("auto,")) return "Borg prüft jeden Block mit LZ4 und nutzt Zstd nur bei erwarteter Ersparnis. "+advice(c.slice(5));
   if (c === "none") return "Neue Daten werden ohne Kompression gespeichert.";
   if (c === "lz4") return "Sehr schnell und CPU-schonend. Die Archive können größer ausfallen.";
   if (!c.startsWith("zstd,")) return "Die Kompression ist auf dem Server konfiguriert.";
@@ -255,7 +256,7 @@ function details(run,repo) {
     ${run?.jobs ? `<p>Maximal ${run.peak} gleichzeitig aktiv · Limit ${run.jobs} · ${method(run.compression)}</p>` : ""}
     ${rows.map(r=>`<div class="facts"><div class="between"><b>${esc(r.name)}</b>${badge(r.status)}</div>
       <p>${phases[r.step]||"–"} · ${date(r.start)} · ${elapsed(r)}</p>
-      ${r.compression?`<p>${method(r.compression)} · ${chunkLabels[r.chunks]}${r.attempt>1?" · Versuch "+r.attempt:""}</p>`:""}
+      ${r.compression?`<p>--compression ${esc(r.compression)} · ${chunkLabels[r.chunks]}${r.attempt>1?" · Versuch "+r.attempt:""}</p>`:""}
       ${run?.overlap?.[r.name]?`<p>Überschneidung · ${run.overlap[r.name]==="skip"?"Verworfen":"Nachlauf vorgemerkt"}</p>`:""}
       ${Object.keys(r.sources||{}).length?`<p>Quellen · ${Object.keys(r.sources).map(esc).join(", ")} · ${r.excludeCount||0} eigene Ausschlüsse</p>`:""}
       ${["drop","shrink","empty"].includes(r.step)?`<p>Dieser Lauf zählt nicht als Erfolg. Alle Archive bleiben erhalten. Prüfe Quellen und Ausschlüsse vor einer Änderung der Grenzwerte.</p>`:""}
@@ -275,12 +276,14 @@ function preferencesForm() {
     <div class="field"><b>Danger · Standort entfernen</b><button type="button" class="outline" id="danger">Mit Passwort öffnen</button></div>
     <div class="field"><label for="theme">Darstellung<small>Gilt sofort für diesen Browser, auch bei der Anmeldung.</small></label>
       <select id="theme"><option value="auto">Wie im System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></div>
+    <div class="edit-section" id="resourceForm">${resourceFields(previous.resources)}</div>
     ${jobSelector()}
     ${numeric("stagger","Startabstand","Zusätzliche Jobs zeitversetzt starten, solange andere laufen. 0 startet ohne Abstand.",120,"Minuten")}
     ${numeric("load","Lastgrenze pro CPU","Bei 100 % wartet der nächste parallele Job ab einer Ein-Minuten-Last von 1 pro CPU. 0 deaktiviert die Grenze.",300,"%")}
     <div class="field"><label for="compression">Standardkompression<small id="advice">${advice(settings.compression)}</small></label>
       <select id="compression">${[["","Serverwert · "+method(data.defaults.compression)],...options].map(([v,t])=>
-        `<option value="${v}" ${v===previous.compression?"selected":""}>${t}</option>`).join("")}</select></div>
+        `<option value="${v}" ${v===previous.compression?.replace(/^auto,/,"")?"selected":""}>${t}</option>`).join("")}</select></div>
+    <div class="edit-section">${compressionCheck("compression",previous.compression)}</div>
     ${numeric("hours","Warnung bei überfälligem Backup","Für tägliche Ziele. Wochen- und Monatsziele erhalten die Stunden über 24 als Toleranz ab Termin.",720,"Stunden")}
     ${numeric("monitorMinutes","Erreichbarkeit prüfen","Intervall für Quellen und aktivierte Ziele. 0 deaktiviert die regelmäßige Messung.",1440,"Minuten")}
     ${numeric("updateDays","Nach Updates suchen","Prüft GitHub auf einen neueren Stand. 0 schaltet die automatische Prüfung aus.",30,"Tage")}
@@ -318,14 +321,16 @@ function toast(message) {
 }
 function formValues() {
   const next={};
-  if ($("compression").value) next.compression=$("compression").value;
+  if ($("compression").value) next.compression=compressionValue("compression");
+  const limits=resourceValues();
+  if (Object.keys(limits).length) next.resources=limits;
   if (jobOverride!=null) next.jobs=jobOverride;
   for (const id of ["hours","stagger","load","monitorMinutes","updateDays","packageDays","alerts"]) if ($(id).value) next[id]=Number($(id).value);
   return next;
 }
 function changed() {
   const values=formValues();
-  return ["compression","jobs","hours","stagger","load","monitorMinutes","updateDays","packageDays","alerts"].some(key=>previous[key]!==values[key]);
+  return JSON.stringify(values.resources)!==resourceBaseline || ["compression","jobs","hours","stagger","load","monitorMinutes","updateDays","packageDays","alerts"].some(key=>previous[key]!==values[key]);
 }
 window.addEventListener("beforeunload",e=>{
   if ($("form") && changed()) {
@@ -375,6 +380,11 @@ function render() {
   $("content").className=["history","sites","storage"].includes(page)?"":"layout";
   if (page==="settings") {
     $("content").innerHTML=preferencesForm();
+    resourceBaseline=JSON.stringify(formValues().resources);
+    $("resourceForm").onclick=e=>{
+      if(e.target.closest("#addWindow")) $("rateWindows").insertAdjacentHTML("beforeend",rateWindow());
+      e.target.closest(".removeWindow")?.closest(".window").remove();
+    };
     $("danger").onclick=danger;
     $("theme").value=appearance.mode;
     $("theme").onchange=event=>appearance.set(event.target.value);
@@ -397,10 +407,15 @@ function render() {
     };
     $("inherit").onclick=()=>chooseMode();
     $("jobs").onchange=()=>chooseMode(Number($("jobs").value));
-    $("compression").onchange=()=>$("advice").textContent=advice($("compression").value||data.defaults.compression);
+    $("compressionAuto").onchange=$("compression").onchange=()=>{
+      showCompression("compression",data.defaults.compression);
+      $("advice").textContent="Zstd-Stufen 1 bis 22. Ein Standort kann diesen Wert überschreiben.";
+    };
+    $("compression").onchange();
     $("reset").onclick=()=>{
       for (const id of ["hours","compression","stagger","load","monitorMinutes","updateDays","packageDays","alerts"]) $(id).value="";
       chooseMode();
+      $("resourceForm").innerHTML=resourceFields();
       $("compression").onchange();
       toast("Zum Übernehmen bitte speichern.");
     };
@@ -417,7 +432,7 @@ function render() {
     $("content").innerHTML=renderHistory(true);
     $("filter").onchange=e=>{filter=e.target.value; render();};
   } else {
-    $("content").innerHTML=hero()+operationsAlert()+repositories()+quickSettings()+renderHistory(false);
+    $("content").innerHTML=hero()+operationsAlert()+resourcePanel()+repositories()+quickSettings()+renderHistory(false);
   }
 }
 async function refresh(manual=false,polling=false) {

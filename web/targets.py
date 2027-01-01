@@ -1,5 +1,6 @@
 """Target profiles are data, never shell commands or arbitrary Borg options."""
 import calendar
+import os
 from urllib.parse import urlsplit
 from datetime import datetime, timedelta
 import hashlib
@@ -15,7 +16,7 @@ CHUNKS = {
 }
 DEFAULT = dict(kind="native", address="", location="", offsite=False, append=False,
                enabled=True, cadence="daily", day=1, at="02:30", compression="",
-               chunks="standard", keep=0, upload=0, sources=[], capacity=0, retries=3, delay=5,
+               chunks="standard", keep=0, upload=0, io="", network="internet", sources=[], capacity=0, retries=3, delay=5,
                overlap="queue", checkpoint=5, monitor=True, protect=False,
                externalDays=0, integrityDays=0, restoreTest="off", testDays=7, sampleMiB=64, days=[], excludes=[],
                minFiles=1, maxDrop=50, maxSizeDrop=0, keepDaily=0, keepWeekly=0,
@@ -23,7 +24,7 @@ DEFAULT = dict(kind="native", address="", location="", offsite=False, append=Fal
 RETENTION = {"keep": "last", "keepDaily": "daily", "keepWeekly": "weekly",
              "keepMonthly": "monthly", "keepYearly": "yearly"}
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}")
-COMPRESSION = re.compile(r"lz4|none|zstd,([1-9]|1[0-9]|2[0-2])")
+COMPRESSION = re.compile(r"lz4|none|(?:auto,)?zstd,([1-9]|1[0-9]|2[0-2])")
 HOST = r"[A-Za-z0-9][A-Za-z0-9.-]*"
 PATH = r"/[a-zA-Z0-9_./~-]+"
 ADDRESSES = {
@@ -58,7 +59,7 @@ def validate(sites):
     for name, site in sites.items():
         require(valid_name(name), "Ungültiger Standortname.")
         if type(site) is dict:
-            for field in ("capacity", "retries", "delay", "overlap", "checkpoint", "monitor",
+            for field in ("io", "network", "capacity", "retries", "delay", "overlap", "checkpoint", "monitor",
                           "protect", "restoreTest", "testDays", "sampleMiB", "days", "excludes",
                           "minFiles", "maxDrop", "maxSizeDrop", "keepDaily", "keepWeekly",
                           "keepMonthly", "keepYearly", "externalDays", "integrityDays"):
@@ -100,6 +101,8 @@ def validate(sites):
             isinstance(p, str) and re.fullmatch(r"[\w .+*?@()/-]{1,160}", p)
             and p == p.strip(" /") and ".." not in p.split("/") and p not in (".", "*", "**")
             for p in patterns), f"{name} · Ausschlüsse prüfen. Ein Muster je Zeile, maximal 64.")
+        require(site["io"] in ("","system","normal","low","idle"), f"{name} · Ungültige I/O-Priorität.")
+        require(site["network"] in ("internet","vpn","local"), f"{name} · Ungültige Netzklasse.")
         require(0 <= site["upload"] <= 10000000 and (not site["upload"] or kind in ("ssh", "native")),
                 f"{name} · Upload-Limit nur für SSH.")
         require(0 <= site["capacity"] <= 10000000, f"{name} · Kapazität in GB prüfen.")
@@ -205,6 +208,8 @@ def status(data, sites, hours, now):
 
 def plan(data, prefs, work, mode, requested, compression, hours):
     """Freeze a single configuration snapshot for all parallel workers."""
+    override = os.getenv("TOOLKIT_COMPRESSION","")
+    require(COMPRESSION.fullmatch(override or compression), "Ungültige Kompression")
     now = int(time.time())
     sites = prefs.get("sites", {})
     info = status(data, sites, hours, now)
@@ -230,8 +235,8 @@ def plan(data, prefs, work, mode, requested, compression, hours):
         names.append(name)
         (work / (name+".rules")).write_text(json.dumps(sites.get(name)))
         (work / (name+".excludes")).write_text("".join(p+"\n" for p in site["excludes"]))
-        fields = dict(compression=site["compression"] or compression, chunks=site["chunks"],
-                      params=CHUNKS[site["chunks"]], upload=site["upload"],
+        fields = dict(compression=override or site["compression"] or compression, chunks=site["chunks"],
+                      params=CHUNKS[site["chunks"]], upload=site["upload"], network=site["network"], io=site["io"],
                       keep=0 if retrying else int(any(site[k] for k in RETENTION)) if name in sites else "server",
                       minFiles=site["minFiles"],
                       attempt=summary["attempts"]+1 if retrying else 1,

@@ -114,6 +114,8 @@ def send(cfg, body, test=False):
         return True
     elif "❌" in body:
         subject = "Fehler"
+    elif "✅ Ressourcen" in body:
+        subject = "Entwarnung"
     elif cfg["warnings"] and "⚠" in body:
         subject = "Warnung"
     else:

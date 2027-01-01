@@ -78,4 +78,19 @@ if bin/doctor.sh; then exit 1; fi
 if ./backup.sh --jobs all --no-prune </dev/null; then exit 1; fi
 grep -q 'error (duplicate)' "$STATE_DIR/last_report"
 test "$(borg list --short "$HOME/a" | wc -l)" -eq 4
+echo '{"resources":{"available":1000000,"timeout":1,"interval":1,"events":["timeout"]}}' > "$WEB_SETTINGS_DIR/settings.json"
+if ./backup.sh --repo b --no-prune </dev/null; then exit 1; fi
+grep -q 'error (timeout)' "$STATE_DIR/last_report"
+grep -q timeout "$STATE_DIR/resource-events.json"
+echo '{"resources":{"timeout":1,"interval":1,"nice":5,"io":"low"}}' > "$WEB_SETTINGS_DIR/settings.json"
+(
+  exec 8>>"$STATE_DIR/repo-locks/b.lock"
+  flock 8
+  if ./backup.sh --repo b --no-prune </dev/null; then exit 1; fi
+  grep -q 'error (timeout)' "$STATE_DIR/last_report"
+)
+test "$(borg list --short "$HOME/b" | wc -l)" -eq 4
+./backup.sh --repo b --no-prune --compression auto,zstd,19 </dev/null
+test "$(borg list --short "$HOME/b" | wc -l)" -eq 5
+grep -q auto,zstd,19 "$STATE_DIR/dashboard.json"
 echo "Parallelism OK"

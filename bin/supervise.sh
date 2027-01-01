@@ -13,6 +13,9 @@ case "${1:-auto}" in
   auto|survey|tests|monitor|updates|safetest|external|integrity) ;;
   *) die "Expected auto, monitor, updates or safetest NAME" ;;
 esac
+if [[ "${1:-auto}" == auto || "${1:-auto}" == survey || "${1:-auto}" == monitor ]]; then
+  if alerts=$(python3 web/resources.py monitor) && [[ -n "$alerts" ]]; then notify_send "$alerts"; fi
+fi
 rc=0
 report=$(python3 web/supervise.py "$@") || rc=$?
 if [[ -n "$report" ]]; then

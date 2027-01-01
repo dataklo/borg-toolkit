@@ -24,6 +24,7 @@ import targets
 ROOT = Path(__file__).parent
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/manage.js": ("manage.js", "text/javascript"),
+          "/resources.js": ("resources.js", "text/javascript"),
           "/sites.js": ("sites.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"), "/storage.svg": ("storage.svg", "image/svg+xml")}
 PUBLIC = {"/theme.js": ("theme.js", "text/javascript"), "/theme.css": ("theme.css", "text/css"),

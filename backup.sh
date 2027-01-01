@@ -9,6 +9,7 @@ usage(){
   echo "Aufruf: backup.sh [--repo NAME | --scheduled] [--no-prune] [--jobs all|ANZAHL]"
   echo "  --repo NAME  Nur dieses Ziel manuell sichern"
   echo "  --scheduled  Nur fällige Ziele sichern (Timer)"
+  echo "  --compression METHOD  none, lz4, zstd,1..22 oder auto,zstd,1..22 (dieser Lauf)"
   echo "  --jobs all  Alle ausgewählten Ziele gleichzeitig starten"
   echo "  --jobs N    Höchstens N Ziele parallel sichern (1 = nacheinander)"
   echo "  --no-prune  Archive erstellen, ohne alte Archive zu entfernen"
@@ -18,11 +19,13 @@ mode=manual
 requested=""
 no_prune=0
 jobs_override=""
+compression_override=""
 while (( $# )); do
   case "$1" in
     --scheduled) mode=scheduled ;;
     --repo) valid_name "${2:-}"; requested="$2"; shift ;;
     --no-prune) no_prune=1 ;;
+    --compression) compression_override=${2:?Kompression fehlt}; shift ;;
     --jobs)
       [[ "${2:-}" == all || "${2:-}" =~ ^[1-9][0-9]{0,8}$ ]] || { usage >&2; exit 2; }
       jobs_override=$2
@@ -114,7 +117,7 @@ source_configs=("$CONFIG_DIR"/sources.d/*.conf)
 sync_dashboard
 python3 "$SCRIPT_DIR/web/state.py" recover
 load_preferences
-if ! python3 "$SCRIPT_DIR/web/state.py" plan "$work" "$mode" "$requested" "${COMPRESSION:-zstd,3}" "${HEALTH_MAX_AGE_HOURS:-26}"; then
+if ! TOOLKIT_COMPRESSION="$compression_override" python3 "$SCRIPT_DIR/web/state.py" plan "$work" "$mode" "$requested" "${COMPRESSION:-zstd,3}" "${HEALTH_MAX_AGE_HOURS:-26}"; then
   notify_send "❌ Backup-Plan ungültig auf $HOST. Zuordnung und Konfiguration prüfen."
   exit 1
 fi
@@ -290,10 +293,15 @@ run_repo_backup(){
   valid_name "$name"
   load_conf "$cfg"
   configure_repo_access
+  if [[ "$TYPE" == ssh && "$network" == external && "$shaped" == 1 ]]; then
+    [[ "$work$SCRIPT_DIR" != *"'"* ]] || die "Ungültiger Programmpfad"
+    export BORG_RSH="python3 '$SCRIPT_DIR/web/ssh_pacing.py' '$work' $BORG_RSH"
+  fi
   local keep=server append=0 option value source_id
   local -a create_args=("${base_args[@]}") SRC=()
   while IFS='=' read -r option value; do
     case "$option" in
+      io) if [[ -n "$value" ]]; then io_class=$value; fi ;;
       compression) create_args+=(--compression "$value") ;;
       checkpoint) create_args+=(--checkpoint-interval "$value") ;;
       params) create_args+=(--chunker-params "$value") ;;
@@ -306,6 +314,7 @@ run_repo_backup(){
       append) append="$value" ;;
     esac
   done < "$work/$name.policy"
+  worker_priority
 
   while IFS= read -r pattern; do
     create_args+=(--exclude "sh:**/$pattern")
@@ -376,13 +385,36 @@ run_repo_backup(){
 
 source "$SCRIPT_DIR/lib/pacing.sh"
 
+read -r interval max_wait nice_level io_class ram_action gate shaped < "$work/pacing"
+mkdir -p "$STATE_DIR/repo-locks"
 step=backup
-for i in "${!repo_cfgs[@]}"; do
-  pace_workers "${names[i]}"
-  previous_start=$SECONDS
-  run_repo_backup "${names[i]}" "${repo_cfgs[i]}" &
-  workers[$!]=1
-  if (( ${#workers[@]} >= parallel_jobs )); then reap; fi
+pending=("${!repo_cfgs[@]}")
+while (( ${#pending[@]} )); do
+  delayed=()
+  retry_delay=$interval
+  for i in "${pending[@]}"; do
+    name=${names[i]}
+    network=local
+    if (load_conf "${repo_cfgs[i]}"; [[ "$TYPE" == ssh ]]) && ! grep -Fxq network=local "$work/$name.policy"; then
+      network=external
+    fi
+    exec 7>>"$STATE_DIR/repo-locks/$name.lock"
+    pace_workers "$name" "$network"
+    if [[ -n "$admission" ]]; then
+      exec 7>&-
+      if [[ "$admission" == defer ]]; then delayed+=("$i"); continue; fi
+      failed=1
+      journal repo "$name" error "$admission" "" ""
+      printf '%s: error (%s)\n' "$name" "$admission" >"$work/$name.result"
+      continue
+    fi
+    previous_start=$SECONDS
+    run_repo_backup "${names[i]}" "${repo_cfgs[i]}" &
+    workers[$!]=$network
+    exec 7>&-
+  done
+  pending=("${delayed[@]}")
+  if (( ${#pending[@]} )); then sleep "$retry_delay"; fi
 done
 while (( ${#workers[@]} > 0 )); do reap; done
 for file in "$work"/*.result; do report+=$'\n'"$(cat "$file")"; done

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import targets
+import resources
 import socket
 import stat
 import sys
@@ -21,11 +22,13 @@ LIMITS = {"jobs": 8, "hours": 720, "stagger": 120, "load": 300, "monitorMinutes"
 
 
 def validate(values):
-    if not isinstance(values, dict) or values.keys() - (LIMITS.keys() | DEFAULTS.keys() | {"sites"}):
+    if not isinstance(values, dict) or values.keys() - (LIMITS.keys() | DEFAULTS.keys() | {"sites", "resources"}):
         raise ValueError("Unbekannte Einstellung")
     for key, value in values.items():
         if key == "sites":
             targets.validate(value)
+        elif key == "resources":
+            resources.validate(value)
         elif key == "compression":
             if not isinstance(value, str) or not targets.COMPRESSION.fullmatch(value):
                 raise ValueError("Ungültige Kompression")
@@ -192,6 +195,15 @@ def snapshot():
     data["job"] = {k:v for k,v in read_job().items() if k not in ("items", "archives", "preview", "publicKey")}
     data["cpu"] = dict(cores=len(os.sched_getaffinity(0)), load=round(os.getloadavg()[0], 2))
     prefs = data["overrides"]
+    try:
+        data["metrics"] = resources.dashboard_sample()
+    except (OSError,ValueError,KeyError):
+        data["metrics"] = None
+    running = data["runs"] and data["runs"][0]["status"] == "running"
+    policy = data["runs"][0].get("limits",{}) if running else prefs.get("resources",{})
+    data["resourceDefaults"] = resources.DEFAULT
+    data["limits"] = resources.validate(policy)
+    data["rate"],data["paused"] = resources.bandwidth(data["limits"])
     data["targets"] = targets.status(data, prefs.get("sites", {}), prefs.get("hours", data["defaults"]["hours"]), data["now"])
     data["storage"] = {name:usage(entry, prefs.get("sites", {}).get(name, {}).get("capacity", 0))
                        for name, entry in data.get("storage", {}).items() if name in data.get("repos", [])}
@@ -289,6 +301,11 @@ def apply_event(data, event, args):
         work, mode, *start_args = args
         apply_event(data, "start", start_args)
         runs[0]["scheduled"] = mode == "scheduled"
+        runs[0].update(load=int(os.getenv("REPO_LOAD_PERCENT","0")),
+                       stagger=int(os.getenv("REPO_STAGGER_MIN","0")))
+        config = Path(work)/"resources.json"
+        if config.exists():
+            runs[0]["limits"] = {k:v for k,v in json.loads(config.read_text()).items() if v != resources.DEFAULT[k]}
         for repo in runs[0]["repos"]:
             data.setdefault("overlaps", {}).pop(repo["name"], None)
             policy = Path(work) / (repo["name"] + ".policy")
@@ -296,7 +313,7 @@ def apply_event(data, event, args):
             selected = fields["sources"].split() or data.get("sources", [])
             repo["sources"] = {source: data.get("sourceVersions", {}).get(source) for source in selected}
             repo["excludeCount"] = len((Path(work)/(repo["name"]+".excludes")).read_text().splitlines())
-            repo.update(compression=fields["compression"], chunks=fields["chunks"], attempt=int(fields["attempt"]), checkpoint=int(fields["checkpoint"]))
+            repo.update(upload=int(fields.get("upload",0)),network=fields.get("network","internet"),compression=fields["compression"], chunks=fields["chunks"], attempt=int(fields["attempt"]), checkpoint=int(fields["checkpoint"]))
         levels = {repo["compression"] for repo in runs[0]["repos"]}
         if levels:
             runs[0]["compression"] = next(iter(levels)) if len(levels) == 1 else "Je Ziel"
@@ -312,7 +329,17 @@ def apply_event(data, event, args):
         measure(data, name, now, size, path, limit)
     elif event == "waiting":
         reason, name, until, load = args
-        runs[0]["waiting"] = dict(reason=reason, name=name, until=int(until), load=load) if reason else None
+        current = runs[0]
+        if reason:
+            current["waiting"] = dict(reason=reason, name=name, until=int(until), load=load)
+        elif not name or (current.get("waiting") or {}).get("name") == name:
+            current["waiting"] = None
+        for repo in current["repos"]:
+            if not name or repo["name"] == name:
+                if reason:
+                    repo.update(waitReason=reason)
+                else:
+                    repo.pop("waitReason",None)
     elif event == "repo":
         name, status, step, kind, stats_file, *paths = args
         repo = next(r for r in runs[0]["repos"] if r["name"] == name)
@@ -410,6 +437,7 @@ def main(event, *args):
         data["inventory"] = targets.inventory(CONFIG, data["repos"])
         if event == "plan":
             work, mode, requested, compression, hours = args
+            resources.freeze(Path(work),prefs.get("resources",{}))
             targets.plan(data, prefs, Path(work), mode, requested, compression, int(hours))
         elif prefs.get("sites"):
             checks = targets.status(data, prefs["sites"], int(args[0]), int(time.time()))
@@ -434,7 +462,7 @@ def main(event, *args):
             print("Ungültige Web-Einstellungen, verwende env.", file=sys.stderr)
             return
         for key, value in values.items():
-            if key != "sites":
+            if key not in ("sites","resources"):
                 print(f"{key}={value}")
         return
     if event == "recover":

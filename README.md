@@ -624,6 +624,10 @@ Die Beispielwerte entsprechen diesen Optionen von `borg prune`.
 
 ## Kompression und Parallelität
 
+Unter **Einstellungen → Ressourcen** steuerst du CPU, RAM, I/O, Wartezeiten, Meldungen und den gemeinsamen SSH-Upload. [Anleitung mit Tag- und Nachtprofil](docs/HILFE.md#ressourcen). Neue Grenzen sind zunächst ausgeschaltet.
+
+Für Zstd 1–22 kannst du global und je Standort **Automatische Kompressionsprüfung** aktivieren. Borg prüft jeden neuen Block zunächst mit LZ4. Beispiel für einen einzelnen Lauf mit Vorrang vor allen Zielprofilen ist `sudo ./backup.sh --compression auto,zstd,19 --no-prune`.
+
 Neue Installationen verwenden `COMPRESSION="zstd,3"`. Eine bestehende `env` bleibt erhalten. Bei hoher CPU-Last lohnt sich ein Vergleich von `zstd,3` und `lz4`. Stufen wie `zstd,19` können deutlich mehr Rechenzeit kosten. Änderungen betreffen nur neue Datenblöcke. Unveränderte Blöcke werden dedupliziert. Vergleiche deshalb Läufe mit ähnlichen Mengen neuer Daten.
 
 Unter **Einstellungen** wählst du den Startmodus und siehst vor dem Speichern, welche Ziele sofort starten und welche warten. Bei manueller Teilauswahl gilt der Modus nur für die gewählten Ziele.
@@ -638,7 +642,7 @@ Unter **Einstellungen** wählst du den Startmodus und siehst vor dem Speichern, 
 
 **Einmalig testen** mit `sudo ./backup.sh --jobs all --no-prune` oder `sudo ./backup.sh --jobs 2 --no-prune`. Die Reihenfolge der Einstellungen ist Kommandozeile, gespeicherte Webauswahl, dann Serverwert aus `env`. Ein einmaliger Parameter ändert keine gespeicherte Einstellung. Die Weboption „Alle gleichzeitig“ hat keine feste Obergrenze von acht Zielen.
 
-Der **Startabstand** (`REPO_STAGGER_MIN`) verzögert weitere parallele Starts. Die **Lastgrenze** (`REPO_LOAD_PERCENT`) vergleicht die Ein-Minuten-Last unter Linux mit der Anzahl verfügbarer CPUs. Auf acht CPUs bedeutet 90 % eine Grenze von 7,2. Der Test wird alle fünf Sekunden wiederholt. Wartende Ein-/Ausgabe zählt zur Last. Das ist keine harte CPU-Drosselung. Laufende Prozesse rechnen weiter. Ist kein anderer Job mehr aktiv, darf ein Ziel sofort starten, damit externe Last die Sicherung nicht dauerhaft blockiert. Beide Werte sind anfangs 0 und damit ausgeschaltet.
+Der **Startabstand** (`REPO_STAGGER_MIN`) verzögert weitere parallele Starts. Die **Lastgrenze** (`REPO_LOAD_PERCENT`) vergleicht die Ein-Minuten-Last unter Linux mit der Anzahl verfügbarer CPUs. Auf acht CPUs bedeutet 90 % eine Grenze von 7,2. Das Prüfintervall beträgt standardmäßig fünf Sekunden. Wartende Ein-/Ausgabe zählt zur Last. Das ist keine harte CPU-Drosselung. Laufende Prozesse rechnen weiter. Ist kein anderer Job mehr aktiv, darf ein Ziel sofort starten, damit externe Last die Sicherung nicht dauerhaft blockiert. Beide Werte sind anfangs 0 und damit ausgeschaltet.
 
 Jeder parallele Prozess sichert die für sein Ziel ausgewählten Quellen. Ein einzelnes Archiv wird dabei nicht auf mehrere Prozesse aufgeteilt. Die Vorbereitung läuft einmal vor dem Start der Jobs, die Nachbereitung nach dem letzten Job. Je nach Mount und Verbindungsaufbau beginnen die Datenübertragungen zeitversetzt. Die Laufdetails zeigen, wie viele Zieljobs zugleich aktiv waren, einschließlich Einbinden und Bereinigen.
 

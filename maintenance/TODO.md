@@ -30,7 +30,7 @@
 - [ ] rsync.net mit einem echten Testkonto abnehmen. SFTP-Rechte, erneute Anmeldung, Backup und Restore prüfen.
 - [ ] Schlüsselverwaltung für bestehende Standorte mit gesonderter Bestätigung für die Entfernung einzelner veralteter Schlüssel planen. Keine automatische Löschung aufgrund fehlender lokaler Zuordnung.
 - [ ] **Append-only** Zusätzlich zu `borg init --append-only` beim Anlegen serverseitig durchsetzen, dass der Backup-Zugang bestehende Daten nicht endgültig löschen kann. Je Anbieter auch direkte Dateizugriffe berücksichtigen und Verwaltungsrechte getrennt halten. Falls nicht nachweisbar, keine Freigabe als löschgeschütztes Ziel. An einem Wegwerf-Repository Löschversuche und Wiederherstellung älterer Stände testen.
-- [ ] **Kompression** Im Zeitplan und in der Hilfe erklären, dass eine Änderung beim nächsten Lauf für neu gespeicherte Blöcke gilt. Bestehende Archive und wiederverwendete Blöcke bleiben unverändert.
+- [x] **Kompression** Im Zeitplan und in der Hilfe erklären, dass eine Änderung beim nächsten Lauf für neu gespeicherte Blöcke gilt. Bestehende Archive und wiederverwendete Blöcke bleiben unverändert.
 
 ## Später umsetzen
 

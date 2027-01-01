@@ -72,7 +72,7 @@ notify_send() {
   local msg="$1"
   telegram_send_raw "$msg"
   ntfy_send_raw "$msg"
-  if [[ -f "${CONFIG_DIR:-/etc/borg-toolkit}/smtp.json" && ( "$msg" == *❌* || "$msg" == *⚠* ) ]]; then
+  if [[ -f "${CONFIG_DIR:-/etc/borg-toolkit}/smtp.json" && ( "$msg" == *❌* || "$msg" == *⚠* || "$msg" == *"✅ Ressourcen"* ) ]]; then
     printf '%s' "$msg" | timeout 30s python3 -B "$TOOLKIT_DIR/web/mail_alerts.py" ||
       echo "WARN: SMTP-Versand prüfen." >&2
   fi

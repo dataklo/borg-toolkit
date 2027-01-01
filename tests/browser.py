@@ -149,6 +149,15 @@ def main(work, playwright):
     assert page.is_hidden("#sshFields") and page.is_editable("#address")
     url = "ssh://myrepo@myrepo.repo.borgbase.com/./repo"
     page.fill("#address", url)
+    page.click("[data-pane=plan]")
+    page.select_option("#level","zstd,19")
+    page.check("#levelAuto")
+    assert "--compression auto,zstd,19" in page.inner_text("#levelCommand")
+    page.select_option("#network","vpn")
+    page.select_option("#uploadUnit","Mbit/s")
+    page.fill("#upload","50")
+    assert "--upload-ratelimit 6103" in page.inner_text("#uploadHint")
+    page.click("[data-pane=target]")
     page.check("#borgbaseAppend")
     page.click("[data-pane=retention]")
     assert page.is_checked("#append") and page.is_disabled("#keepWeekly")
@@ -156,6 +165,7 @@ def main(work, playwright):
     page.wait_for_selector("[data-edit=borgbase]")
     saved = state.preferences()["sites"]["borgbase"]
     assert saved["address"] == url and saved["append"]
+    assert saved["compression"]=="auto,zstd,19" and saved["network"]=="vpn" and saved["upload"]==6103
     page.click("[data-edit=borgbase]")
     assert page.input_value("#address")==url and page.is_hidden("#sshFields")
     assert page.input_value("#sshProvider")=="borgbase" and page.is_checked("#borgbaseAppend")
@@ -345,11 +355,29 @@ def main(work, playwright):
     page.wait_for_selector('#jobStatus:has-text("Paketinstallation")')
     assert received == [("applyPackages", "", "tools", "a"*32)]
     page.click('nav a[href="#settings"]')
+    page.select_option("#compression","zstd,3")
+    page.check("#compressionAuto")
+    page.fill("#res-cpu","86")
+    page.fill("#res-available","1.5")
+    page.select_option("#res-io","idle")
+    page.check("[data-event=ram]")
+    page.fill("#res-rate","70")
+    page.click("#addWindow")
+    for width in (320,1360):
+        page.set_viewport_size(dict(width=width,height=920))
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    with page.expect_response("**/api/settings") as saved_settings:
+        page.click("#save")
+    assert saved_settings.value.ok
+    assert state.preferences()["compression"]=="auto,zstd,3"
+    assert state.preferences()["resources"]["windows"][0]["rate"]==50
     page.select_option("#theme", "dark")
     page.reload()
     page.wait_for_selector("#theme")
     assert page.get_attribute("html", "data-theme") == "dark"
     assert page.input_value("#theme") == "dark"
+    assert page.is_checked("#compressionAuto") and page.input_value("#res-cpu")=="86"
+    assert page.is_checked("[data-event=ram]") and page.input_value("#res-io")=="idle"
     page.click("#fullExport")
     page.fill("#approvePassword", password)
     page.click("#recoveryForm button")

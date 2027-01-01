@@ -189,3 +189,24 @@ Prüfe zuerst die Erreichbarkeit. Wenn alle Ziele gleichzeitig fehlen, kontrolli
 ## Entfernen
 
 Unter **Einstellungen → Danger** mit dem Webpasswort entsperren, Standort auswählen und das Entfernen erneut bestätigen. Dies entfernt die Konfiguration aus dem Toolkit. Die Archive auf dem Speicher bleiben bestehen. Bewahre Schlüssel und Passphrase auf, solange du auf die Archive zugreifen möchtest. Für eine vorübergehende Unterbrechung genügt es, das Ziel zu pausieren.
+
+## Ressourcen
+
+Unter **Einstellungen** wählst du die globale Kompression. Unter **Standorte → Bearbeiten** kannst du sie übernehmen oder je Ziel ersetzen. Die Vorschau zeigt den Borg-Parameter. `none` spart CPU, `lz4` ist schnell und `zstd,1` bis `zstd,22` tauschen mit steigender Stufe meist mehr CPU und Speicher gegen kleinere Archive. Starte mit Stufe 3. **Automatische Kompressionsprüfung** aktiviert Borgs eigene Vorauswahl, etwa `--compression auto,zstd,19`. Nur wenn ein schneller LZ4-Test Komprimierbarkeit zeigt, versucht Borg Zstd. Der Parameter beschreibt die Strategie, das Ergebnis kann pro Block variieren. Die Einstellung gilt ab dem nächsten Lauf für neue Blöcke. Deduplizierte Blöcke, alte Archive und Chunking bleiben unverändert. Es erfolgt kein automatisches `borg recreate`.
+
+### Start und Prioritäten
+
+- Das Dashboard trennt die gemessene CPU-Auslastung von der Ein-Minuten-Last. Letztere enthält auch wartende Prozesse. Beide Grenzen sowie der Startabstand wirken bei weiteren parallelen Starts. Der erste Job darf auch bei hoher CPU-Last starten.
+- Das RAM-Minimum in dezimalen GB und der maximale Belegungsanteil gelten schon beim ersten Start. Die Zusatzreserve erhöht das Minimum für weitere Jobs. Grundlage ist Linux MemAvailable, begrenzt durch sichtbare cgroup-v1/v2-Limits. Die Messung kann je Dienst abweichen. Es wird kein RAM fest reserviert.
+- Bei RAM-Mangel kannst du warten oder das Ziel sofort als fehlgeschlagen melden. Die Warteschlange prüft freie Slots, Startabstand, Last, RAM, externes Budget und lokale Zielsperren. Andere Ziele können pausierte oder lokal gesperrte Ziele überholen. Borg prüft zusätzlich selbst die Repository-Sperre. Fremde Sperren werden nie aufgebrochen.
+- Das Zeitlimit zählt ab der ersten Startprüfung je Ziel. 0 behält das bisherige Verhalten bei, mit neuen CPU-, RAM- oder Bandbreiten-Startgrenzen gilt dann eine Stunde. Setze bei langen seriellen Sicherungen einen entsprechend höheren Wert. Ein Timeout markiert das wartende Ziel als Fehler. Laufende Backups bleiben aktiv.
+- Ein höherer nice-Wert senkt die Priorität. Negative Werte erfordern zusätzliche Rechte. I/O-Priorität gilt global oder je Ziel. Normal und Niedrig verwenden ionice Best Effort 4 und 7. Idle kann bei hoher Dauerlast stark verzögern. Die Wirkung hängt vom Linux-Scheduler ab.
+- Für Telegram und E-Mail zuerst die gewünschten Versandwege einrichten. Wähle CPU-Dauerlast, RAM-Warnung, Zeitüberschreitung, Steuerungsfehler und Entwarnung einzeln aus. Die RAM-Warnschwelle kann vor der Startgrenze liegen. Die Sperrzeit gilt je Ereignis. Für regelmäßige Messungen den Überwachungstimer aktiviert lassen.
+
+### Beispiel für 75 Mbit/s Upload
+
+Setze das Grundlimit auf 70 Mbit/s. Füge Montag bis Freitag 08:00–18:00 Uhr mit 50 Mbit/s hinzu. Außerhalb dieser Zeit teilen sich die externen Ziele 70 Mbit/s. Das erste passende Fenster gewinnt. Ein Fenster über Mitternacht zählt zum Starttag in Serverzeit. 0 bedeutet unbegrenzt. Die Pause verhindert nur neue externe Starts. Zeitfenster wechseln auch während laufender Übertragungen. Geänderte Einstellungen gelten ab dem nächsten Lauf.
+
+- SSH-Ziele der Klassen Internet und VPN teilen ein gemeinsames Budget. Wähle Lokal für interne SSH-Ziele. Andere Speichertypen sind ausgenommen. Eine Mindestbandbreite pro Start prüft rechnerisch das Zeitfensterlimit geteilt durch die Anzahl externer Jobs einschließlich des neuen Jobs. Sie garantiert keinen Durchsatz.
+- Das zusätzliche Ziellimit verwendet Borgs `--upload-ratelimit` in ganzen KiB/s. 50 Mbit/s entsprechen abgerundet 6103 KiB/s, 1 MiB/s entspricht 1024 KiB/s.
+- Ein gemeinsamer Linux-Prozesslock regelt den Datenstrom vor SSH für alle parallelen Sicherungen des Laufs. Eine systemweite Regel über `tc` könnte bestehende Warteschlangen und andere Dienste beeinflussen. Das Toolkit verändert weder qdisc noch Firewall. Für SSH, TCP, VPN und andere Dienste Reserve einplanen. Das Dashboard misst den gesamten Netzwerkverkehr über alle Schnittstellen außer Loopback. Virtuelle Schnittstellen können Verkehr mehrfach zählen.
